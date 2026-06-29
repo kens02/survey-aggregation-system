@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>集計・分析画面</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; line-height: 1.6; color: #1a1a1a; background: #f5f6f8; }
+  header { background: #1f3a5f; color: #fff; padding: 12px 20px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { font-size: 12px; opacity: .85; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; }
+  .panel { background: #fff; border: 1px solid #dde1e6; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; border-bottom: 2px solid #1f3a5f; padding-bottom: 6px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 5px; border: 1px solid #1f3a5f; background: #1f3a5f; color: #fff; cursor: pointer; }
+  button.sec { background: #fff; color: #1f3a5f; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .btnbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text], input[type=date], select { padding: 6px 8px; border: 1px solid #c4c9d0; border-radius: 5px; font: inherit; background: #fff; color: #1a1a1a; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #dde1e6; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef1f4; position: sticky; top: 0; cursor: pointer; white-space: nowrap; }
+  th[aria-sort=ascending]::after { content: ' ▲'; }
+  th[aria-sort=descending]::after { content: ' ▼'; }
+  tr:nth-child(even) td { background: #fafbfc; }
+  .muted { color: #778; font-size: 13px; }
+  .ok { color: #1e8449; }
+  .err { color: #c0392b; }
+  .scrollx { overflow-x: auto; max-height: 65vh; }
+  .stats { display: flex; gap: 18px; flex-wrap: wrap; font-size: 14px; }
+  .stats b { font-size: 18px; }
+  .stat { background: #eef1f4; border-radius: 6px; padding: 6px 14px; }
+  .filechip { font-size: 12px; background: #eef1f4; border-radius: 10px; padding: 2px 10px; margin: 2px; display: inline-block; }
+  .bodycell { max-width: 360px; white-space: pre-wrap; }
+  .pager { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  mark { background: #ffe066; color: inherit; padding: 0 1px; border-radius: 2px; }
+  .ct th, .ct td { text-align: right; } .ct th:first-child, .ct td:first-child { text-align: left; }
+  .ct .total { font-weight: 700; background: #eef1f4; }
+  .bar { display: inline-block; background: #1f3a5f; height: 14px; border-radius: 2px; vertical-align: middle; }
+  @media print {
+    header, .panel#cfgPanel .btnbar, #files, #clearBtn, .btnbar input, .btnbar button, .pager, #cfgPanel input { display: none !important; }
+    .panel { border: none; box-shadow: none; }
+    body { background: #fff; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>集計・分析画面</h1>
+  <div class="sub">複数の回答ファイルを読込・結合・重複排除して一覧表示します（Phase 1）</div>
+</header>
+<main>
+  <div class="panel">
+    <h2>1. 回答ファイルの読込（複数選択可・JSON/CSV）</h2>
+    <div class="btnbar">
+      <input type="file" id="files" accept=".json,.csv,application/json,text/csv" multiple aria-label="回答ファイル">
+      <button type="button" class="sec" id="clearBtn">クリア</button>
+    </div>
+    <div class="btnbar" style="margin-top:8px">
+      <label class="muted">CSV解釈用の定義:
+        <input type="file" id="surveyForCsv" accept=".json,.survey.json" aria-label="CSV解釈用の定義ファイル"></label>
+      <span id="csvSurveyInfo" class="muted">（CSV取込にはSurveyDefinitionまたはJSON回答が必要）</span>
+    </div>
+    <div class="btnbar" style="margin-top:8px">
+      <label class="muted">エンコーディング:
+        <select id="encSel">
+          <option value="">自動判定</option>
+          <option value="utf-8">UTF-8固定</option>
+          <option value="shift_jis">Shift-JIS固定</option>
+        </select></label>
+    </div>
+    <div id="fileList" style="margin-top:8px"></div>
+    <div id="loadErr" class="err" role="alert" aria-live="polite" style="white-space:pre-wrap"></div>
+    <div id="rowErrPanel" hidden style="margin-top:8px">
+      <details open>
+        <summary class="err"><b id="rowErrCount">0</b> 件の行エラー（取込から除外）</summary>
+        <div class="scrollx" style="max-height:200px;margin-top:6px">
+          <table id="rowErrTable"><thead><tr><th>ファイル</th><th>行</th><th>列</th><th>理由</th></tr></thead><tbody></tbody></table>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="panel" id="statsPanel" hidden>
+    <h2>2. 結合結果</h2>
+    <div class="stats">
+      <div class="stat">総レコード <b id="sTotal">0</b></div>
+      <div class="stat">ユニーク <b id="sUnique">0</b></div>
+      <div class="stat">重複排除 <b id="sDup">0</b></div>
+      <div class="stat">同時刻衝突 <b id="sConf">0</b></div>
+      <div class="stat">定義バージョン <b id="sVers">0</b></div>
+    </div>
+  </div>
+
+  <div class="panel" id="cfgPanel" hidden>
+    <h2>3. 集計設定（任意）</h2>
+    <div class="btnbar">
+      <label class="muted">aggconfig 読込: <input type="file" id="cfgFile" accept=".json"></label>
+      <span id="cfgInfo" class="muted">未適用</span>
+      <button type="button" class="sec" id="cfgClear" hidden>設定解除</button>
+    </div>
+    <div id="filterInfo2" class="muted" style="margin-top:6px"></div>
+  </div>
+
+  <div class="panel" id="tablePanel" hidden>
+    <h2>4. 一覧</h2>
+    <div class="btnbar" style="margin-bottom:10px">
+      <input type="text" id="search" placeholder="全文検索（空白区切り・本文ハイライト）" aria-label="検索" style="min-width:300px">
+      <select id="searchMode" aria-label="検索モード"><option value="AND">AND</option><option value="OR">OR</option></select>
+      <span id="filterInfo" class="muted"></span>
+      <span style="flex:1"></span>
+      <button type="button" class="sec" id="exportCsvBtn">CSV出力</button>
+      <button type="button" class="sec" id="exportJsonBtn">JSON出力</button>
+      <button type="button" class="sec" id="printBtn">印刷レポート</button>
+    </div>
+    <div class="scrollx">
+      <table id="table"><thead></thead><tbody></tbody></table>
+    </div>
+    <div class="pager" style="margin-top:10px">
+      <button type="button" class="sec" id="prev">前へ</button>
+      <span id="pageInfo"></span>
+      <button type="button" class="sec" id="next">次へ</button>
+      <span class="muted">表示件数</span>
+      <select id="pageSize"><option>50</option><option>100</option><option>200</option></select>
+    </div>
+  </div>
+
+  <div class="panel" id="crossPanel" hidden>
+    <h2>5. クロス集計</h2>
+    <div class="btnbar" style="margin-bottom:10px">
+      <label class="muted">行軸 <select id="ctRows"></select></label>
+      <label class="muted">列軸 <select id="ctCols"></select></label>
+      <label class="muted">値 <select id="ctOp"><option value="count">件数</option><option value="avg">平均</option><option value="sum">合計</option></select></label>
+      <label class="muted" id="ctFieldWrap" hidden>対象 <select id="ctField"></select></label>
+      <span class="muted">（現在の絞り込み結果に対して集計）</span>
+    </div>
+    <div class="scrollx"><div id="crossOut"></div></div>
+  </div>
+
+  <div class="panel" id="tsPanel" hidden>
+    <h2>6. 時系列集計</h2>
+    <div class="btnbar" style="margin-bottom:10px">
+      <label class="muted">粒度 <select id="tsGran"><option value="day">日</option><option value="week">週</option><option value="month" selected>月</option></select></label>
+      <label class="muted">日付項目 <select id="tsField"></select></label>
+      <label class="muted">系列 <select id="tsGroup"></select></label>
+    </div>
+    <div id="tsOut" class="scrollx"></div>
+  </div>
+</main>
+
+<script src="lib/core.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]); }); }
+
+  var inputs = [];      // [{name, survey, records, encoding?}]
+  var merged = null;    // Core.mergeResponses 結果
+  var columns = [];     // 表示列 [{key,label,field}]
+  var view = [];        // フィルタ後の行
+  var sortKey = null, sortDir = 1;
+  var page = 0;
+  var csvSurvey = null; // CSV解釈用に明示ロードした定義
+  var rowErrors = [];   // [{file,row,key,message}]
+  var config = { filters: [], search: {}, crosstab: {}, timeseries: {} }; // 適用中の集計設定
+
+  // CSV解釈用の定義を明示ロード
+  $('surveyForCsv').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        csvSurvey = JSON.parse(r.result);
+        if (!csvSurvey.fields) throw new Error('fields がありません');
+        $('csvSurveyInfo').textContent = '定義: ' + csvSurvey.title + '（v' + csvSurvey.version + '）';
+        $('csvSurveyInfo').className = 'ok';
+      } catch (err) { $('csvSurveyInfo').textContent = '定義読込失敗: ' + err.message; $('csvSurveyInfo').className = 'err'; }
+    };
+    r.readAsText(file, 'utf-8');
+  });
+
+  // CSV解釈に使う定義: 明示ロード → ロード済みJSONのスナップショット
+  function surveyForCsv() {
+    if (csvSurvey) return csvSurvey;
+    for (var i = 0; i < inputs.length; i++) if (inputs[i].survey) return inputs[i].survey;
+    return null;
+  }
+
+  $('files').addEventListener('change', function (e) {
+    var fl = Array.prototype.slice.call(e.target.files);
+    var remaining = fl.length;
+    if (!remaining) return;
+    $('loadErr').textContent = '';
+    fl.forEach(function (file) {
+      var isCsv = /\.csv$/i.test(file.name);
+      var r = new FileReader();
+      r.onload = function () {
+        try {
+          if (isCsv) loadCsv(file.name, r.result);
+          else {
+            var parsed = Core.parseResponsesFile(JSON.parse(r.result));
+            inputs.push({ name: file.name, survey: parsed.survey, records: parsed.records });
+          }
+        } catch (err) {
+          $('loadErr').textContent += file.name + ': ' + err.message + '\n';
+        }
+        if (--remaining === 0) rebuild();
+      };
+      if (isCsv) r.readAsArrayBuffer(file);
+      else r.readAsText(file, 'utf-8');
+    });
+    e.target.value = '';
+  });
+
+  function loadCsv(name, arrayBuffer) {
+    var sv = surveyForCsv();
+    if (!sv) throw new Error('CSV解釈用のSurveyDefinitionが必要です（定義またはJSON回答を先に読込）');
+    var dec = Core.decodeBytes(new Uint8Array(arrayBuffer), $('encSel').value || null);
+    var rows = Core.parseCsv(dec.text);
+    var res = Core.csvToRecords(sv, rows, []);
+    res.errors.forEach(function (er) { rowErrors.push({ file: name, row: er.row, key: er.key, message: er.message }); });
+    inputs.push({ name: name + '（' + dec.encoding + (dec.bomStripped ? '/BOM' : '') + '）', survey: sv, records: res.records });
+  }
+
+  $('clearBtn').addEventListener('click', function () {
+    inputs = []; merged = null; view = []; rowErrors = [];
+    $('statsPanel').hidden = $('tablePanel').hidden = $('rowErrPanel').hidden = true;
+    $('fileList').innerHTML = ''; $('loadErr').textContent = '';
+  });
+
+  function renderRowErrors() {
+    if (!rowErrors.length) { $('rowErrPanel').hidden = true; return; }
+    $('rowErrPanel').hidden = false;
+    $('rowErrCount').textContent = rowErrors.length;
+    $('rowErrTable').querySelector('tbody').innerHTML = rowErrors.map(function (e) {
+      return '<tr><td>' + esc(e.file) + '</td><td>' + e.row + '</td><td>' + esc(e.key) + '</td><td>' + esc(e.message) + '</td></tr>';
+    }).join('');
+  }
+
+  function rebuild() {
+    $('fileList').innerHTML = inputs.map(function (i) {
+      return '<span class="filechip">' + esc(i.name) + '（' + i.records.length + '件）</span>';
+    }).join('');
+    renderRowErrors();
+    if (!inputs.length) return;
+    merged = Core.mergeResponses(inputs);
+    $('sTotal').textContent = merged.stats.total;
+    $('sUnique').textContent = merged.stats.unique;
+    $('sDup').textContent = merged.stats.duplicates;
+    $('sConf').textContent = merged.stats.conflicts;
+    $('sVers').textContent = Object.keys(merged.surveys).length;
+    $('statsPanel').hidden = false;
+
+    buildColumns();
+    populateAxisSelects();
+    applyFilter();
+    $('cfgPanel').hidden = $('tablePanel').hidden = $('crossPanel').hidden = $('tsPanel').hidden = false;
+  }
+
+  function primarySurvey() { var k = Object.keys(merged.surveys)[0]; return k ? merged.surveys[k] : null; }
+
+  function axisOptionsHtml(selected, includeEmpty) {
+    var html = includeEmpty ? '<option value="">（なし）</option>' : '';
+    html += '<option value="reportedAt"' + (selected === 'reportedAt' ? ' selected' : '') + '>報告日時</option>';
+    columns.filter(function (c) { return !c.meta; }).forEach(function (c) {
+      html += '<option value="' + esc(c.key) + '"' + (selected === c.key ? ' selected' : '') + '>' + esc(c.label) + '</option>';
+    });
+    return html;
+  }
+  function populateAxisSelects() {
+    $('ctRows').innerHTML = axisOptionsHtml((config.crosstab && config.crosstab.rows) || firstChoiceKey(), false);
+    $('ctCols').innerHTML = axisOptionsHtml((config.crosstab && config.crosstab.cols) || 'reportedAt', false);
+    $('ctField').innerHTML = axisOptionsHtml(null, false);
+    $('tsField').innerHTML = axisOptionsHtml((config.timeseries && config.timeseries.dateField) || 'reportedAt', false);
+    $('tsGroup').innerHTML = axisOptionsHtml((config.timeseries && config.timeseries.groupBy) || '', true);
+    if (config.timeseries && config.timeseries.granularity) $('tsGran').value = config.timeseries.granularity;
+  }
+  function firstChoiceKey() {
+    var c = columns.find(function (x) { return x.field && (x.field.type === 'single_choice' || x.field.type === 'multi_choice'); });
+    return c ? c.key : 'reportedAt';
+  }
+
+  // 全定義のfieldをkey単位で統合（版混在対応）
+  function buildColumns() {
+    columns = [{ key: 'reportedAt', label: '報告日時', field: null, meta: true }];
+    var seen = {};
+    Object.keys(merged.surveys).forEach(function (sk) {
+      (merged.surveys[sk].fields || []).forEach(function (f) {
+        if (!seen[f.key]) { seen[f.key] = true; columns.push({ key: f.key, label: f.label, field: f }); }
+      });
+    });
+    columns.push({ key: '__src', label: '定義', field: null, meta: true });
+  }
+
+  function cellValue(rec, col) {
+    if (col.key === 'reportedAt') { var d = new Date(rec.reportedAt); return isNaN(d) ? (rec.reportedAt || '') : d.toLocaleString('ja-JP'); }
+    if (col.key === '__src') return 'v' + rec.surveyVersion;
+    var survey = Core.surveyForRecord(merged, rec);
+    var f = (survey && (survey.fields || []).find(function (x) { return x.key === col.key; })) || col.field;
+    return Core.displayValue(survey, f, rec.answers ? rec.answers[col.key] : undefined);
+  }
+
+  // ---- フィルタ・ソート・全文検索 ----
+  var hlTerms = [];
+  $('search').addEventListener('input', function () { page = 0; applyFilter(); });
+  $('searchMode').addEventListener('change', function () { page = 0; applyFilter(); });
+  function applyFilter() {
+    var sv = primarySurvey();
+    var rows = Core.applyFilters(merged.records, sv, config.filters || []);
+    var baseN = rows.length;
+    var q = $('search').value.trim();
+    if (q) {
+      var spec = { query: q, mode: $('searchMode').value, fields: (config.search && config.search.fields) || null };
+      rows = Core.searchRecords(rows, sv, spec);
+      hlTerms = Core.searchTerms(spec);
+    } else { hlTerms = []; }
+    if (sortKey) {
+      var col = columns.find(function (c) { return c.key === sortKey; });
+      rows.sort(function (a, b) {
+        var va = String(cellValue(a, col)), vb = String(cellValue(b, col));
+        return va.localeCompare(vb, 'ja', { numeric: true }) * sortDir;
+      });
+    }
+    view = rows;
+    $('filterInfo').textContent = (q ? (view.length + ' / ' + baseN + ' 件（絞込）') : (baseN + ' 件')) +
+      (config.filters && config.filters.length ? ' ※設定フィルタ適用中' : '');
+    render();
+    renderCross();
+    renderTimeseries();
+  }
+
+  function render() {
+    var size = Number($('pageSize').value);
+    var pages = Math.max(1, Math.ceil(view.length / size));
+    if (page >= pages) page = pages - 1;
+    var slice = view.slice(page * size, page * size + size);
+
+    $('table').querySelector('thead').innerHTML = '<tr>' + columns.map(function (c) {
+      var s = sortKey === c.key ? (sortDir === 1 ? 'ascending' : 'descending') : 'none';
+      return '<th data-key="' + esc(c.key) + '" aria-sort="' + s + '" tabindex="0" role="button">' + esc(c.label) + '</th>';
+    }).join('') + '</tr>';
+
+    $('table').querySelector('tbody').innerHTML = slice.map(function (rec) {
+      return '<tr>' + columns.map(function (c) {
+        var val = cellValue(rec, c);
+        var isText = c.field && (c.field.type === 'textarea' || c.field.type === 'text');
+        var cls = (c.field && c.field.type === 'textarea') ? ' class="bodycell"' : '';
+        var html = (isText && hlTerms.length) ? Core.highlight(val, hlTerms) : esc(val);
+        return '<td' + cls + '>' + html + '</td>';
+      }).join('') + '</tr>';
+    }).join('');
+
+    $('table').querySelectorAll('th[data-key]').forEach(function (th) {
+      var fn = function () { sortBy(th.getAttribute('data-key')); };
+      th.addEventListener('click', fn);
+      th.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } });
+    });
+    $('pageInfo').textContent = (view.length ? (page + 1) : 0) + ' / ' + pages + ' ページ';
+    $('prev').disabled = page <= 0;
+    $('next').disabled = page >= pages - 1;
+  }
+
+  function sortBy(key) {
+    if (sortKey === key) sortDir = -sortDir; else { sortKey = key; sortDir = 1; }
+    applyFilter();
+  }
+  $('prev').addEventListener('click', function () { if (page > 0) { page--; render(); } });
+  $('next').addEventListener('click', function () { page++; render(); });
+  $('pageSize').addEventListener('change', function () { page = 0; render(); });
+
+  // ---- クロス集計 ----
+  ['ctRows','ctCols','ctOp','ctField'].forEach(function (id) { $(id).addEventListener('change', function () {
+    $('ctFieldWrap').hidden = $('ctOp').value === 'count'; renderCross();
+  }); });
+  function renderCross() {
+    if (!merged) return;
+    var sv = primarySurvey();
+    var spec = { rows: $('ctRows').value, cols: $('ctCols').value, value: { op: $('ctOp').value, field: $('ctOp').value === 'count' ? undefined : $('ctField').value } };
+    var ct = Core.crosstab(view, sv, spec);
+    var h = '<table class="ct"><thead><tr><th>' + esc($('ctRows').selectedOptions[0].text) + ' \\ ' + esc($('ctCols').selectedOptions[0].text) + '</th>';
+    ct.colKeys.forEach(function (c) { h += '<th>' + esc(c) + '</th>'; });
+    h += '<th class="total">計</th></tr></thead><tbody>';
+    ct.rowKeys.forEach(function (rk, i) {
+      h += '<tr><td>' + esc(rk) + '</td>';
+      ct.matrix[i].forEach(function (v) { h += '<td>' + (v == null ? '' : v) + '</td>'; });
+      h += '<td class="total">' + ct.rowTotals[i] + '</td></tr>';
+    });
+    h += '<tr class="total"><td>計</td>';
+    ct.colTotals.forEach(function (v) { h += '<td>' + v + '</td>'; });
+    h += '<td>' + ct.grand + '</td></tr></tbody></table>';
+    if (!ct.rowKeys.length) h = '<div class="muted">データがありません。</div>';
+    $('crossOut').innerHTML = h;
+  }
+
+  // ---- 時系列（DOM棒グラフ）----
+  ['tsGran','tsField','tsGroup'].forEach(function (id) { $(id).addEventListener('change', renderTimeseries); });
+  function renderTimeseries() {
+    if (!merged) return;
+    var sv = primarySurvey();
+    var spec = { granularity: $('tsGran').value, dateField: $('tsField').value, value: { op: 'count' }, groupBy: $('tsGroup').value || undefined };
+    var ts = Core.timeseries(view, sv, spec);
+    if (!ts.buckets.length) { $('tsOut').innerHTML = '<div class="muted">データがありません。</div>'; return; }
+    var max = 1;
+    ts.series.forEach(function (s) { ts.values[s].forEach(function (v) { if (v > max) max = v; }); });
+    var h = '<table class="ct"><thead><tr><th>期間</th>';
+    ts.series.forEach(function (s) { h += '<th>' + esc(s) + '</th>'; });
+    h += '<th>グラフ</th></tr></thead><tbody>';
+    ts.buckets.forEach(function (b, bi) {
+      h += '<tr><td>' + esc(b) + '</td>';
+      var total = 0;
+      ts.series.forEach(function (s) { var v = ts.values[s][bi] || 0; total += v; h += '<td>' + v + '</td>'; });
+      var w = Math.round(total / max * 200);
+      h += '<td><span class="bar" style="width:' + w + 'px" title="' + total + '"></span> ' + total + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    $('tsOut').innerHTML = h;
+  }
+
+  // ---- 集計設定の読込 ----
+  $('cfgFile').addEventListener('change', function (e) {
+    var file = e.target.files[0]; if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var obj = JSON.parse(r.result);
+        if (obj.fileType && obj.fileType !== 'aggconfig') throw new Error('aggconfig ではありません');
+        config = Object.assign({ filters: [], search: {}, crosstab: {}, timeseries: {} }, obj);
+        $('cfgInfo').textContent = '適用: ' + (config.name || config.id || file.name); $('cfgInfo').className = 'ok';
+        $('cfgClear').hidden = false;
+        if (config.search && config.search.query) $('search').value = config.search.query;
+        if (config.search && config.search.mode) $('searchMode').value = config.search.mode;
+        $('filterInfo2').textContent = describeFilters(config.filters);
+        if (merged) { populateAxisSelects(); $('ctFieldWrap').hidden = $('ctOp').value === 'count'; applyFilter(); }
+      } catch (err) { $('cfgInfo').textContent = '読込失敗: ' + err.message; $('cfgInfo').className = 'err'; }
+    };
+    r.readAsText(file, 'utf-8'); e.target.value = '';
+  });
+  $('cfgClear').addEventListener('click', function () {
+    config = { filters: [], search: {}, crosstab: {}, timeseries: {} };
+    $('cfgInfo').textContent = '未適用'; $('cfgInfo').className = 'muted'; $('cfgClear').hidden = true;
+    $('filterInfo2').textContent = ''; $('search').value = '';
+    if (merged) { populateAxisSelects(); applyFilter(); }
+  });
+  function describeFilters(filters) {
+    if (!filters || !filters.length) return '';
+    return 'フィルタ: ' + filters.map(function (f) {
+      if (f.type === 'dateRange') return '期間[' + (f.from || '') + '〜' + (f.to || '') + ']';
+      if (f.type === 'fieldValue') return f.field + ' ' + f.op + ' ' + JSON.stringify(f.values);
+      if (f.type === 'fullText') return '全文「' + f.query + '」';
+      return f.type;
+    }).join(' / ');
+  }
+
+  // ---- 出力 ----
+  function dl(blob, name) {
+    var url = URL.createObjectURL(blob); var a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+  }
+  $('exportJsonBtn').addEventListener('click', function () {
+    var data = Core.buildResponsesFile(primarySurvey(), view, '0.1.0');
+    dl(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' }), 'export.responses.json');
+  });
+  $('exportCsvBtn').addEventListener('click', function () {
+    var csv = Core.responsesToCsv(primarySurvey(), view);
+    dl(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'export.responses.csv');
+  });
+  $('printBtn').addEventListener('click', function () { window.print(); });
+})();
+</script>
+</body>
+</html>

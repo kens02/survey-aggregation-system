@@ -1,0 +1,48 @@
+{
+  "fileType": "aggconfig",
+  "schemaVersion": 1,
+  "id": "incident-basic",
+  "name": "インシデント基本集計",
+  "targetSurveyId": "11111111-1111-4111-8111-111111111111",
+  "columns": [
+    { "kind": "direct", "field": "reportedAt", "label": "報告日時" },
+    { "kind": "direct", "field": "title", "label": "件名" },
+    { "kind": "direct", "field": "department", "label": "報告部署" },
+    { "kind": "direct", "field": "severity", "label": "重大度" },
+    {
+      "kind": "derived",
+      "label": "再発フラグ",
+      "sourceField": "body",
+      "outputType": "boolean",
+      "rules": [
+        { "type": "keyword", "any": ["再発", "再度発生"], "output": true },
+        { "type": "regex", "pattern": "再発(率|傾向)", "flags": "i", "output": true }
+      ],
+      "default": false
+    },
+    { "kind": "computed", "label": "件数", "op": "count" },
+    { "kind": "computed", "label": "平均影響度", "op": "avg", "field": "impactScore", "groupBy": "department" }
+  ],
+  "filters": [
+    { "type": "dateRange", "field": "reportedAt", "from": "2026-06-01", "to": "2026-06-30" },
+    { "type": "fieldValue", "field": "department", "op": "in", "values": ["D001", "D002"] }
+  ],
+  "search": {
+    "query": "停止 再発",
+    "mode": "OR",
+    "phrases": [],
+    "fields": ["body", "title"],
+    "highlight": true
+  },
+  "crosstab": {
+    "rows": "department",
+    "cols": "severity",
+    "value": { "op": "count" }
+  },
+  "timeseries": {
+    "granularity": "month",
+    "dateField": "reportedAt",
+    "value": { "op": "count" },
+    "groupBy": "category"
+  }
+}

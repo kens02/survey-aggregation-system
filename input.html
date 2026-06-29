@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アンケート入力画面</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; line-height: 1.6; color: #1a1a1a; background: #f5f6f8; }
+  header { background: #2c3e50; color: #fff; padding: 12px 20px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { font-size: 12px; opacity: .8; }
+  main { max-width: 980px; margin: 0 auto; padding: 16px; }
+  .panel { background: #fff; border: 1px solid #dde1e6; border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; border-bottom: 2px solid #2c3e50; padding-bottom: 6px; }
+  .row { margin-bottom: 12px; }
+  label.fl { display: block; font-weight: 600; font-size: 13px; margin-bottom: 4px; }
+  label.fl .req { color: #c0392b; margin-left: 4px; }
+  .help { font-size: 12px; color: #667; margin-top: 2px; }
+  input[type=text], input[type=number], input[type=date], input[type=datetime-local], textarea, select {
+    width: 100%; padding: 7px 9px; border: 1px solid #c4c9d0; border-radius: 5px; font: inherit; background: #fff; color: #1a1a1a; }
+  textarea { min-height: 110px; resize: vertical; }
+  .choices label { display: inline-flex; align-items: center; gap: 4px; margin-right: 14px; font-weight: normal; font-size: 14px; }
+  button { font: inherit; padding: 7px 14px; border-radius: 5px; border: 1px solid #2c3e50; background: #2c3e50; color: #fff; cursor: pointer; }
+  button.sec { background: #fff; color: #2c3e50; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  .btnbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #dde1e6; padding: 6px 8px; text-align: left; vertical-align: top; }
+  th { background: #eef1f4; position: sticky; top: 0; }
+  .muted { color: #778; font-size: 13px; }
+  .err { color: #c0392b; font-size: 13px; }
+  .ok { color: #1e8449; }
+  .tag { display: inline-block; background: #eef1f4; border-radius: 10px; padding: 1px 8px; font-size: 12px; margin: 1px; }
+  .scrollx { overflow-x: auto; }
+  .filechip { font-size: 12px; color: #2c3e50; }
+  .actions button { padding: 3px 8px; font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>アンケート入力画面</h1>
+  <div class="sub">定義を読み込み、複数件を追記入力して回答ファイル（*.responses.json）を保存します</div>
+</header>
+<main>
+  <div class="panel">
+    <h2>1. アンケート定義の読込</h2>
+    <div class="btnbar">
+      <input type="file" id="surveyFile" accept=".json,application/json" aria-label="アンケート定義ファイル">
+      <span id="surveyInfo" class="muted">未読込</span>
+    </div>
+  </div>
+
+  <form id="entryForm" class="panel" hidden>
+    <h2>2. 入力（追記）</h2>
+    <div class="row">
+      <label class="fl" for="reportedAt">報告時刻 (reportedAt)<span class="req">*</span></label>
+      <input type="datetime-local" id="reportedAt" required>
+      <div class="help">時系列キー。報告・発生を代表する時刻。</div>
+    </div>
+    <div id="fields"></div>
+    <div class="btnbar">
+      <button type="submit" id="addBtn">＋ 一覧に追加</button>
+      <button type="button" class="sec" id="resetBtn">クリア</button>
+      <span id="editingNote" class="muted"></span>
+    </div>
+    <div id="formErr" class="err" role="alert" aria-live="polite"></div>
+  </form>
+
+  <div class="panel" id="listPanel" hidden>
+    <h2>3. 入力済み一覧（<span id="count">0</span> 件）</h2>
+    <div class="scrollx">
+      <table id="listTable"><thead></thead><tbody></tbody></table>
+    </div>
+    <div class="btnbar" style="margin-top:12px">
+      <button type="button" id="saveBtn">💾 回答ファイル(JSON)を保存</button>
+      <button type="button" class="sec" id="saveCsvBtn">📄 CSV(Excel往復用)で保存</button>
+      <label class="muted" style="font-weight:normal"><input type="checkbox" id="labelCols"> ラベル列を併記</label>
+      <button type="button" class="sec" id="clearAllBtn">全件クリア</button>
+      <span id="saveNote" class="muted"></span>
+    </div>
+  </div>
+</main>
+
+<script src="lib/core.js"></script>
+<script>
+(function () {
+  'use strict';
+  var APP_VERSION = '0.1.0';
+  var DRAFT_KEY = 'surveytool.input.draft';
+  var survey = null;
+  var records = [];        // 入力済みレコード
+  var editingId = null;    // 編集中 responseId（null=新規）
+
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]); }); }
+
+  // ---- 定義読込 ----
+  $('surveyFile').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        survey = JSON.parse(r.result);
+        if (!survey.fields) throw new Error('fields がありません');
+        $('surveyInfo').textContent = survey.title + '（v' + survey.version + ', ' + survey.fields.length + '項目）';
+        $('surveyInfo').className = 'ok';
+        buildForm();
+        $('entryForm').hidden = false;
+        $('listPanel').hidden = false;
+        loadDraft();
+        renderList();
+      } catch (err) {
+        $('surveyInfo').textContent = '読込失敗: ' + err.message;
+        $('surveyInfo').className = 'err';
+      }
+    };
+    r.readAsText(file, 'utf-8');
+  });
+
+  // ---- フォーム動的生成 ----
+  function buildForm() {
+    var box = $('fields');
+    box.innerHTML = '';
+    survey.fields.forEach(function (f) {
+      var row = document.createElement('div');
+      row.className = 'row';
+      var label = '<label class="fl" for="f_' + esc(f.key) + '">' + esc(f.label) +
+        ' <span class="muted">(' + esc(f.key) + ')</span>' +
+        (f.required ? '<span class="req">*</span>' : '') + '</label>';
+      row.innerHTML = label + fieldControl(f) + (f.help ? '<div class="help">' + esc(f.help) + '</div>' : '');
+      box.appendChild(row);
+    });
+  }
+
+  function fieldControl(f) {
+    var id = 'f_' + esc(f.key);
+    switch (f.type) {
+      case 'textarea':
+        return '<textarea id="' + id + '" data-key="' + esc(f.key) + '" data-type="textarea"></textarea>';
+      case 'number':
+        return '<input type="number" id="' + id + '" data-key="' + esc(f.key) + '" data-type="number"' +
+          (f.min != null ? ' min="' + f.min + '"' : '') + (f.max != null ? ' max="' + f.max + '"' : '') +
+          (f.step != null ? ' step="' + f.step + '"' : '') + '>';
+      case 'scale':
+        return '<input type="number" id="' + id + '" data-key="' + esc(f.key) + '" data-type="scale" min="' +
+          (f.min != null ? f.min : 1) + '" max="' + (f.max != null ? f.max : 5) + '" step="1">';
+      case 'date':
+        return '<input type="date" id="' + id + '" data-key="' + esc(f.key) + '" data-type="date">';
+      case 'datetime':
+        return '<input type="datetime-local" id="' + id + '" data-key="' + esc(f.key) + '" data-type="datetime">';
+      case 'single_choice': {
+        var items = Core.resolveOptions(survey, f);
+        var opts = '<option value="">（選択）</option>' + items.map(function (it) {
+          return '<option value="' + esc(it.code) + '">' + esc(it.label) + '</option>';
+        }).join('');
+        return '<select id="' + id + '" data-key="' + esc(f.key) + '" data-type="single_choice">' + opts + '</select>';
+      }
+      case 'multi_choice': {
+        var its = Core.resolveOptions(survey, f);
+        return '<div class="choices" data-key="' + esc(f.key) + '" data-type="multi_choice">' + its.map(function (it) {
+          return '<label><input type="checkbox" value="' + esc(it.code) + '"> ' + esc(it.label) + '</label>';
+        }).join('') + '</div>';
+      }
+      default:
+        return '<input type="text" id="' + id + '" data-key="' + esc(f.key) + '" data-type="text">';
+    }
+  }
+
+  // ---- フォーム → answers ----
+  function collectAnswers() {
+    var answers = {};
+    survey.fields.forEach(function (f) {
+      if (f.type === 'multi_choice') {
+        var box = document.querySelector('[data-key="' + f.key + '"][data-type="multi_choice"]');
+        var vals = [];
+        box.querySelectorAll('input[type=checkbox]:checked').forEach(function (c) { vals.push(c.value); });
+        answers[f.key] = vals;
+      } else {
+        var el = document.getElementById('f_' + f.key);
+        var v = el ? el.value : '';
+        if (f.type === 'number' || f.type === 'scale') answers[f.key] = v === '' ? null : Number(v);
+        else answers[f.key] = v;
+      }
+    });
+    return answers;
+  }
+
+  // ---- answers → フォーム（編集時）----
+  function fillForm(rec) {
+    $('reportedAt').value = toLocalInput(rec.reportedAt);
+    survey.fields.forEach(function (f) {
+      var v = rec.answers[f.key];
+      if (f.type === 'multi_choice') {
+        var box = document.querySelector('[data-key="' + f.key + '"][data-type="multi_choice"]');
+        box.querySelectorAll('input[type=checkbox]').forEach(function (c) {
+          c.checked = Array.isArray(v) && v.indexOf(c.value) >= 0;
+        });
+      } else {
+        var el = document.getElementById('f_' + f.key);
+        if (!el) return;
+        if (f.type === 'datetime') el.value = toLocalInput(v);
+        else el.value = (v == null ? '' : v);
+      }
+    });
+  }
+
+  function clearForm() {
+    $('reportedAt').value = '';
+    survey.fields.forEach(function (f) {
+      if (f.type === 'multi_choice') {
+        document.querySelector('[data-key="' + f.key + '"][data-type="multi_choice"]')
+          .querySelectorAll('input[type=checkbox]').forEach(function (c) { c.checked = false; });
+      } else {
+        var el = document.getElementById('f_' + f.key);
+        if (el) el.value = '';
+      }
+    });
+    editingId = null;
+    $('editingNote').textContent = '';
+    $('addBtn').textContent = '＋ 一覧に追加';
+  }
+
+  // datetime-local <-> ISO
+  function toLocalInput(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d)) return '';
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+  }
+  function fromLocalInput(v) { return v ? new Date(v).toISOString() : ''; }
+
+  // ---- 追加 / 更新 ----
+  $('entryForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var rec = {
+      responseId: editingId || Core.uuid(),
+      surveyId: survey.id,
+      surveyVersion: survey.version,
+      reportedAt: fromLocalInput($('reportedAt').value),
+      submittedAt: new Date().toISOString(),
+      answers: collectAnswers()
+    };
+    var v = Core.validateRecord(survey, rec);
+    if (!v.ok) {
+      $('formErr').innerHTML = '入力エラー:<br>' + v.errors.map(function (er) { return '・' + esc(er.message); }).join('<br>');
+      return;
+    }
+    $('formErr').textContent = '';
+    if (editingId) {
+      var i = records.findIndex(function (r) { return r.responseId === editingId; });
+      if (i >= 0) records[i] = rec;
+    } else {
+      records.push(rec);
+    }
+    clearForm();
+    renderList();
+    saveDraft();
+  });
+
+  $('resetBtn').addEventListener('click', clearForm);
+
+  // ---- 一覧描画 ----
+  function renderList() {
+    $('count').textContent = records.length;
+    var thead = $('listTable').querySelector('thead');
+    var tbody = $('listTable').querySelector('tbody');
+    var cols = ['reportedAt'].concat(survey.fields.map(function (f) { return f.key; }));
+    thead.innerHTML = '<tr><th>#</th>' + cols.map(function (k) {
+      var f = survey.fields.find(function (x) { return x.key === k; });
+      return '<th>' + esc(f ? f.label : '報告時刻') + '</th>';
+    }).join('') + '<th>操作</th></tr>';
+    tbody.innerHTML = records.map(function (rec, idx) {
+      var cells = cols.map(function (k) {
+        if (k === 'reportedAt') return '<td>' + esc(fmt(rec.reportedAt)) + '</td>';
+        var f = survey.fields.find(function (x) { return x.key === k; });
+        return '<td>' + esc(Core.displayValue(survey, f, rec.answers[k])) + '</td>';
+      }).join('');
+      return '<tr><td>' + (idx + 1) + '</td>' + cells +
+        '<td class="actions"><button type="button" class="sec" data-edit="' + rec.responseId + '">編集</button> ' +
+        '<button type="button" class="sec" data-del="' + rec.responseId + '">削除</button></td></tr>';
+    }).join('');
+    tbody.querySelectorAll('[data-edit]').forEach(function (b) {
+      b.addEventListener('click', function () { startEdit(b.getAttribute('data-edit')); });
+    });
+    tbody.querySelectorAll('[data-del]').forEach(function (b) {
+      b.addEventListener('click', function () { delRecord(b.getAttribute('data-del')); });
+    });
+    $('saveBtn').disabled = records.length === 0;
+  }
+  function fmt(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('ja-JP'); }
+
+  function startEdit(id) {
+    var rec = records.find(function (r) { return r.responseId === id; });
+    if (!rec) return;
+    editingId = id;
+    fillForm(rec);
+    $('addBtn').textContent = '✔ 更新';
+    $('editingNote').textContent = '編集中（' + id.slice(0, 8) + '…）';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  function delRecord(id) {
+    if (!confirm('この行を削除しますか？')) return;
+    records = records.filter(function (r) { return r.responseId !== id; });
+    if (editingId === id) clearForm();
+    renderList();
+    saveDraft();
+  }
+
+  // ---- 保存 ----
+  $('saveBtn').addEventListener('click', function () {
+    var data = Core.buildResponsesFile(survey, records, APP_VERSION);
+    var json = JSON.stringify(data, null, 2);
+    var blob = new Blob([json], { type: 'application/json' });
+    var name = (slug(survey.title) || 'survey') + '.responses.json';
+    download(blob, name);
+    $('saveNote').textContent = name + ' を保存しました（' + records.length + '件）';
+  });
+  $('saveCsvBtn').addEventListener('click', function () {
+    var csv = Core.responsesToCsv(survey, records, { labelColumns: $('labelCols').checked });
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    var name = (slug(survey.title) || 'survey') + '.responses.csv';
+    download(blob, name);
+    $('saveNote').textContent = name + ' を保存しました（BOM付きUTF-8 / ' + records.length + '件）';
+  });
+  $('clearAllBtn').addEventListener('click', function () {
+    if (!confirm('入力済みの全件を破棄しますか？')) return;
+    records = []; clearForm(); renderList(); saveDraft();
+  });
+
+  function download(blob, name) {
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+  }
+  function slug(s) { return String(s || '').replace(/[^\w一-龠ぁ-んァ-ヴー]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40); }
+
+  // ---- 下書き（localStorage; 論点E=入力下書きのみ）----
+  function saveDraft() {
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify({ surveyId: survey.id, version: survey.version, records: records }));
+    } catch (e) {}
+  }
+  function loadDraft() {
+    try {
+      var raw = localStorage.getItem(DRAFT_KEY);
+      if (!raw) return;
+      var d = JSON.parse(raw);
+      if (d && d.surveyId === survey.id && Array.isArray(d.records) && d.records.length) {
+        if (confirm('前回の下書き（' + d.records.length + '件）を復元しますか？')) records = d.records;
+      }
+    } catch (e) {}
+  }
+})();
+</script>
+</body>
+</html>

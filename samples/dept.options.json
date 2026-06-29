@@ -1,0 +1,11 @@
+{
+  "id": "dept-master",
+  "name": "部署マスタ",
+  "items": [
+    { "code": "D001", "label": "情報システム部" },
+    { "code": "D002", "label": "製造部" },
+    { "code": "D003", "label": "品質保証部" },
+    { "code": "D004", "label": "物流部" },
+    { "code": "D099", "label": "その他" }
+  ]
+}

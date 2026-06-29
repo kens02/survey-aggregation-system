@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>アンケート作成画面</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; line-height: 1.6; color: #1a1a1a; background: #f5f6f8; }
+  header { background: #145a32; color: #fff; padding: 12px 20px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { font-size: 12px; opacity: .85; }
+  main { max-width: 1200px; margin: 0 auto; padding: 16px; display: grid; grid-template-columns: 1fr 380px; gap: 16px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+  .panel { background: #fff; border: 1px solid #dde1e6; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; border-bottom: 2px solid #145a32; padding-bottom: 6px; }
+  label.fl { display: block; font-weight: 600; font-size: 12px; margin: 8px 0 3px; }
+  input[type=text], input[type=number], textarea, select { width: 100%; padding: 6px 8px; border: 1px solid #c4c9d0; border-radius: 5px; font: inherit; background: #fff; color: #1a1a1a; }
+  textarea { min-height: 70px; resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; }
+  button { font: inherit; padding: 6px 12px; border-radius: 5px; border: 1px solid #145a32; background: #145a32; color: #fff; cursor: pointer; }
+  button.sec { background: #fff; color: #145a32; }
+  button.tiny { padding: 2px 8px; font-size: 12px; }
+  button.danger { border-color: #c0392b; color: #c0392b; background: #fff; }
+  .btnbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .field-card { border: 1px solid #d4dae0; border-radius: 7px; padding: 10px; margin-bottom: 10px; background: #fcfdfe; }
+  .field-card .top { display: flex; gap: 8px; align-items: center; }
+  .field-card .top .grow { flex: 1; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  .muted { color: #778; font-size: 12px; }
+  .err { color: #c0392b; font-size: 13px; white-space: pre-wrap; }
+  .ok { color: #1e8449; }
+  fieldset { border: 1px solid #e0e4e8; border-radius: 6px; margin: 8px 0 0; padding: 8px; }
+  legend { font-size: 12px; color: #145a32; font-weight: 600; }
+  /* preview */
+  .pv label.fl { font-weight: 600; font-size: 13px; }
+  .pv input, .pv textarea, .pv select { background: #fff; }
+  .pv .choices label { display: inline-flex; gap: 4px; margin-right: 12px; font-weight: normal; }
+  .os-row { display: flex; gap: 6px; margin-bottom: 4px; }
+  .os-row input { flex: 1; }
+  .sticky { position: sticky; top: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>アンケート作成画面</h1>
+  <div class="sub">テンプレート設計・選択肢マスタ定義。右にライブプレビュー。</div>
+</header>
+<main>
+  <div>
+    <div class="panel">
+      <h2>定義ファイル</h2>
+      <div class="btnbar">
+        <button type="button" id="newBtn" class="sec">新規</button>
+        <input type="file" id="loadFile" accept=".json" aria-label="定義読込">
+        <button type="button" id="saveBtn">💾 保存（同版）</button>
+        <button type="button" id="saveRevBtn" class="sec">改訂保存（版+1）</button>
+      </div>
+      <div class="grid2" style="margin-top:8px">
+        <div><label class="fl" for="mTitle">タイトル</label><input type="text" id="mTitle"></div>
+        <div><label class="fl">版 / ID</label><div class="muted" id="mMeta">-</div></div>
+      </div>
+      <label class="fl" for="mDesc">説明</label><input type="text" id="mDesc">
+      <div id="saveErr" class="err" role="alert" aria-live="polite"></div>
+    </div>
+
+    <div class="panel">
+      <h2>選択肢マスタ</h2>
+      <div class="btnbar">
+        <button type="button" class="sec tiny" id="addOptSet">＋ マスタ追加</button>
+        <input type="file" id="optImport" accept=".json,.csv" aria-label="マスタ取込" style="max-width:200px">
+        <span class="muted">JSON/CSV取込</span>
+      </div>
+      <div id="optSets" style="margin-top:10px"></div>
+    </div>
+
+    <div class="panel">
+      <h2>フィールド</h2>
+      <div class="btnbar">
+        <select id="newType">
+          <option value="text">text（短文）</option>
+          <option value="textarea">textarea（長文）</option>
+          <option value="number">number</option>
+          <option value="single_choice">single_choice</option>
+          <option value="multi_choice">multi_choice</option>
+          <option value="date">date</option>
+          <option value="datetime">datetime</option>
+          <option value="scale">scale</option>
+        </select>
+        <button type="button" class="tiny" id="addField">＋ 項目追加</button>
+      </div>
+      <div id="fieldList" style="margin-top:12px"></div>
+    </div>
+  </div>
+
+  <div>
+    <div class="panel sticky pv">
+      <h2>ライブプレビュー</h2>
+      <div class="muted" id="pvMeta"></div>
+      <form id="preview" onsubmit="return false"></form>
+    </div>
+  </div>
+</main>
+
+<script src="lib/core.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]); }); }
+  var survey = Core.makeEmptySurvey();
+
+  // ---------- メタ ----------
+  function renderMeta() {
+    $('mTitle').value = survey.title;
+    $('mDesc').value = survey.description || '';
+    $('mMeta').textContent = 'v' + survey.version + ' / ' + survey.id.slice(0, 8) + '…';
+    $('pvMeta').textContent = survey.title + '（v' + survey.version + '）';
+  }
+  $('mTitle').addEventListener('input', function () { survey.title = $('mTitle').value; renderMeta(); });
+  $('mDesc').addEventListener('input', function () { survey.description = $('mDesc').value; });
+
+  // ---------- 選択肢マスタ ----------
+  $('addOptSet').addEventListener('click', function () {
+    survey.optionSets.push({ id: 'optset_' + (survey.optionSets.length + 1), name: '新規マスタ', items: [{ code: '', label: '' }] });
+    renderOptSets(); renderFields(); renderPreview();
+  });
+  $('optImport').addEventListener('change', function (e) {
+    var file = e.target.files[0]; if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        if (/\.csv$/i.test(file.name)) {
+          var res = Core.csvToOptionItems(r.result);
+          survey.optionSets.push({ id: file.name.replace(/\.csv$/i, ''), name: file.name, items: res.items });
+          if (res.errors.length) alert('CSV取込: ' + res.errors.length + '件の警告\n' + res.errors.map(function(x){return 'L'+x.row+': '+x.message;}).join('\n'));
+        } else {
+          var obj = JSON.parse(r.result);
+          survey.optionSets.push({ id: obj.id || file.name, name: obj.name || file.name, items: obj.items || [] });
+        }
+        renderOptSets(); renderFields(); renderPreview();
+      } catch (err) { alert('取込失敗: ' + err.message); }
+    };
+    r.readAsText(file, 'utf-8');
+    e.target.value = '';
+  });
+
+  function renderOptSets() {
+    var box = $('optSets');
+    if (!survey.optionSets.length) { box.innerHTML = '<div class="muted">マスタ未定義。インライン選択肢のみでも可。</div>'; return; }
+    box.innerHTML = '';
+    survey.optionSets.forEach(function (os, idx) {
+      var card = document.createElement('div');
+      card.className = 'field-card';
+      card.innerHTML =
+        '<div class="top"><input type="text" class="grow" value="' + esc(os.id) + '" data-os-id="' + idx + '" title="id">' +
+        '<input type="text" class="grow" value="' + esc(os.name) + '" data-os-name="' + idx + '" title="name">' +
+        '<button type="button" class="tiny sec" data-os-csv="' + idx + '">CSV</button>' +
+        '<button type="button" class="tiny danger" data-os-del="' + idx + '">削除</button></div>' +
+        '<div data-os-items="' + idx + '" style="margin-top:6px"></div>' +
+        '<button type="button" class="tiny sec" data-os-add="' + idx + '">＋ 行</button>';
+      box.appendChild(card);
+      renderOptItems(os, idx, card.querySelector('[data-os-items="' + idx + '"]'));
+    });
+    box.querySelectorAll('[data-os-id]').forEach(function (el) { el.addEventListener('input', function () { survey.optionSets[+el.dataset.osId].id = el.value; renderFields(); renderPreview(); }); });
+    box.querySelectorAll('[data-os-name]').forEach(function (el) { el.addEventListener('input', function () { survey.optionSets[+el.dataset.osName].name = el.value; }); });
+    box.querySelectorAll('[data-os-del]').forEach(function (el) { el.addEventListener('click', function () { survey.optionSets.splice(+el.dataset.osDel, 1); renderOptSets(); renderFields(); renderPreview(); }); });
+    box.querySelectorAll('[data-os-add]').forEach(function (el) { el.addEventListener('click', function () { survey.optionSets[+el.dataset.osAdd].items.push({ code: '', label: '' }); renderOptSets(); renderPreview(); }); });
+    box.querySelectorAll('[data-os-csv]').forEach(function (el) { el.addEventListener('click', function () { var os = survey.optionSets[+el.dataset.osCsv]; downloadText(Core.optionSetToCsv(os), (os.id || 'options') + '.options.csv', 'text/csv'); }); });
+  }
+  function renderOptItems(os, idx, container) {
+    container.innerHTML = os.items.map(function (it, j) {
+      return '<div class="os-row"><input type="text" placeholder="code" value="' + esc(it.code) + '" data-ic="' + idx + '_' + j + '">' +
+        '<input type="text" placeholder="label" value="' + esc(it.label) + '" data-il="' + idx + '_' + j + '">' +
+        '<button type="button" class="tiny danger" data-ir="' + idx + '_' + j + '">×</button></div>';
+    }).join('');
+    container.querySelectorAll('[data-ic]').forEach(function (el) { el.addEventListener('input', function () { var p = el.dataset.ic.split('_'); survey.optionSets[+p[0]].items[+p[1]].code = el.value; renderPreview(); }); });
+    container.querySelectorAll('[data-il]').forEach(function (el) { el.addEventListener('input', function () { var p = el.dataset.il.split('_'); survey.optionSets[+p[0]].items[+p[1]].label = el.value; renderPreview(); }); });
+    container.querySelectorAll('[data-ir]').forEach(function (el) { el.addEventListener('click', function () { var p = el.dataset.ir.split('_'); survey.optionSets[+p[0]].items.splice(+p[1], 1); renderOptSets(); renderPreview(); }); });
+  }
+
+  // ---------- フィールド ----------
+  $('addField').addEventListener('click', function () {
+    var type = $('newType').value;
+    var n = survey.fields.length + 1;
+    var f = { key: 'field' + n, label: '項目' + n, type: type, required: false };
+    if (type === 'scale') { f.min = 1; f.max = 5; f.labels = []; }
+    if (type === 'single_choice' || type === 'multi_choice') f.optionsInline = [{ code: 'opt1', label: '選択肢1' }];
+    survey.fields.push(f);
+    renderFields(); renderPreview();
+  });
+
+  function renderFields() {
+    var box = $('fieldList');
+    if (!survey.fields.length) { box.innerHTML = '<div class="muted">項目がありません。上で追加してください。</div>'; return; }
+    box.innerHTML = '';
+    survey.fields.forEach(function (f, i) { box.appendChild(fieldCard(f, i)); });
+  }
+
+  function fieldCard(f, i) {
+    var card = document.createElement('div');
+    card.className = 'field-card';
+    var typeOpts = ['text','textarea','number','single_choice','multi_choice','date','datetime','scale'].map(function (t) {
+      return '<option value="' + t + '"' + (t === f.type ? ' selected' : '') + '>' + t + '</option>';
+    }).join('');
+    var html =
+      '<div class="top">' +
+      '<button type="button" class="tiny sec" data-up="' + i + '" title="上へ">↑</button>' +
+      '<button type="button" class="tiny sec" data-down="' + i + '" title="下へ">↓</button>' +
+      '<select data-type="' + i + '" style="max-width:140px">' + typeOpts + '</select>' +
+      '<input class="grow" type="text" data-label="' + i + '" value="' + esc(f.label) + '" placeholder="ラベル">' +
+      '<button type="button" class="tiny sec" data-dup="' + i + '">複製</button>' +
+      '<button type="button" class="tiny danger" data-del="' + i + '">削除</button>' +
+      '</div>' +
+      '<div class="grid3" style="margin-top:6px">' +
+      '<div><label class="fl">key</label><input type="text" data-key="' + i + '" value="' + esc(f.key) + '"></div>' +
+      '<div><label class="fl">必須</label><select data-req="' + i + '"><option value="0">任意</option><option value="1"' + (f.required ? ' selected' : '') + '>必須</option></select></div>' +
+      '<div><label class="fl">help</label><input type="text" data-help="' + i + '" value="' + esc(f.help || '') + '"></div>' +
+      '</div>' + typeSpecific(f, i);
+    card.innerHTML = html;
+    wireFieldCard(card, f, i);
+    return card;
+  }
+
+  function typeSpecific(f, i) {
+    if (f.type === 'number' || f.type === 'scale') {
+      return '<fieldset><legend>数値設定</legend><div class="grid3">' +
+        '<div><label class="fl">min</label><input type="number" data-min="' + i + '" value="' + (f.min != null ? f.min : '') + '"></div>' +
+        '<div><label class="fl">max</label><input type="number" data-max="' + i + '" value="' + (f.max != null ? f.max : '') + '"></div>' +
+        '<div><label class="fl">step</label><input type="number" data-step="' + i + '" value="' + (f.step != null ? f.step : '') + '"></div>' +
+        '</div>' + (f.type === 'scale' ? '<label class="fl">目盛ラベル（カンマ区切り）</label><input type="text" data-labels="' + i + '" value="' + esc((f.labels || []).join(',')) + '">' : '') +
+        '</fieldset>';
+    }
+    if (f.type === 'single_choice' || f.type === 'multi_choice') {
+      // 参照モードの判定は optionsRef キーの有無で行う（'' でも参照モードを維持）
+      var useRef = f.optionsRef !== undefined;
+      var refOpts = '<option value="">（マスタ選択）</option>' + survey.optionSets.map(function (os) {
+        return '<option value="' + esc(os.id) + '"' + (f.optionsRef === os.id ? ' selected' : '') + '>' + esc(os.id) + ' : ' + esc(os.name) + '</option>';
+      }).join('');
+      return '<fieldset><legend>選択肢ソース</legend>' +
+        '<label class="fl"><input type="radio" name="src' + i + '" data-src="' + i + '" value="inline"' + (!useRef ? ' checked' : '') + '> インライン　' +
+        '<input type="radio" name="src' + i + '" data-src="' + i + '" value="ref"' + (useRef ? ' checked' : '') + '> 外部マスタ参照</label>' +
+        '<div data-srcref="' + i + '"' + (useRef ? '' : ' hidden') + '><label class="fl">参照マスタ</label><select data-ref="' + i + '">' + refOpts + '</select></div>' +
+        '<div data-srcinline="' + i + '"' + (useRef ? ' hidden' : '') + '><label class="fl">インライン選択肢（code＝保存値 / label＝表示名）</label>' +
+        '<div data-inline-items="' + i + '"></div>' +
+        '<button type="button" class="tiny sec" data-inline-add="' + i + '">＋ 選択肢</button></div>' +
+        '</fieldset>';
+    }
+    return '';
+  }
+
+  function wireFieldCard(card, f, i) {
+    var q = function (sel) { return card.querySelector(sel); };
+    var on = function (sel, ev, fn) { var el = q(sel); if (el) el.addEventListener(ev, fn); };
+    on('[data-label]', 'input', function (e) { f.label = e.target.value; renderPreview(); });
+    on('[data-key]', 'input', function (e) { f.key = e.target.value; renderPreview(); });
+    on('[data-help]', 'input', function (e) { f.help = e.target.value; renderPreview(); });
+    on('[data-req]', 'change', function (e) { f.required = e.target.value === '1'; renderPreview(); });
+    on('[data-type]', 'change', function (e) { changeType(f, e.target.value); renderFields(); renderPreview(); });
+    on('[data-min]', 'input', function (e) { f.min = e.target.value === '' ? null : Number(e.target.value); renderPreview(); });
+    on('[data-max]', 'input', function (e) { f.max = e.target.value === '' ? null : Number(e.target.value); renderPreview(); });
+    on('[data-step]', 'input', function (e) { f.step = e.target.value === '' ? null : Number(e.target.value); });
+    on('[data-labels]', 'input', function (e) { f.labels = e.target.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean); renderPreview(); });
+    on('[data-ref]', 'change', function (e) { f.optionsRef = e.target.value; renderPreview(); });
+    // インライン選択肢: 行ベースエディタ
+    var inlineBox = q('[data-inline-items="' + i + '"]');
+    if (inlineBox) renderInlineItems(f, i, inlineBox);
+    on('[data-inline-add="' + i + '"]', 'click', function () {
+      if (!f.optionsInline) f.optionsInline = [];
+      f.optionsInline.push({ code: '', label: '' });
+      renderInlineItems(f, i, inlineBox); renderPreview();
+    });
+    card.querySelectorAll('[data-src]').forEach(function (el) {
+      el.addEventListener('change', function () {
+        if (!el.checked) return;
+        var refDiv = q('[data-srcref="' + i + '"]');
+        var inlineDiv = q('[data-srcinline="' + i + '"]');
+        if (el.value === 'ref') {
+          delete f.optionsInline;
+          if (f.optionsRef === undefined) f.optionsRef = '';
+          if (refDiv) refDiv.hidden = false;
+          if (inlineDiv) inlineDiv.hidden = true;
+        } else {
+          delete f.optionsRef;
+          if (!f.optionsInline || !f.optionsInline.length) f.optionsInline = [{ code: '', label: '' }];
+          if (refDiv) refDiv.hidden = true;
+          if (inlineDiv) { inlineDiv.hidden = false; renderInlineItems(f, i, inlineDiv.querySelector('[data-inline-items="' + i + '"]')); }
+        }
+        renderPreview();
+      });
+    });
+    on('[data-up]', 'click', function () { if (i > 0) { swap(i, i - 1); } });
+    on('[data-down]', 'click', function () { if (i < survey.fields.length - 1) { swap(i, i + 1); } });
+    on('[data-dup]', 'click', function () { var c = JSON.parse(JSON.stringify(f)); c.key = f.key + '_copy'; survey.fields.splice(i + 1, 0, c); renderFields(); renderPreview(); });
+    on('[data-del]', 'click', function () { survey.fields.splice(i, 1); renderFields(); renderPreview(); });
+  }
+  function swap(a, b) { var t = survey.fields[a]; survey.fields[a] = survey.fields[b]; survey.fields[b] = t; renderFields(); renderPreview(); }
+  // インライン選択肢の行エディタ（選択肢マスタと同じ操作感）。code/label入力は即プレビュー反映。
+  function renderInlineItems(f, i, container) {
+    var items = f.optionsInline || [];
+    if (!items.length) { container.innerHTML = '<div class="muted">選択肢がありません。「＋ 選択肢」で追加してください。</div>'; return; }
+    container.innerHTML = items.map(function (it, j) {
+      return '<div class="os-row"><input type="text" placeholder="code（保存値）" value="' + esc(it.code) + '" data-fco="' + i + '_' + j + '">' +
+        '<input type="text" placeholder="label（表示名）" value="' + esc(it.label) + '" data-flo="' + i + '_' + j + '">' +
+        '<button type="button" class="tiny danger" data-fro="' + i + '_' + j + '">×</button></div>';
+    }).join('');
+    container.querySelectorAll('[data-fco]').forEach(function (el) { el.addEventListener('input', function () { var p = el.dataset.fco.split('_'); f.optionsInline[+p[1]].code = el.value; renderPreview(); }); });
+    container.querySelectorAll('[data-flo]').forEach(function (el) { el.addEventListener('input', function () { var p = el.dataset.flo.split('_'); f.optionsInline[+p[1]].label = el.value; renderPreview(); }); });
+    container.querySelectorAll('[data-fro]').forEach(function (el) { el.addEventListener('click', function () { var p = el.dataset.fro.split('_'); f.optionsInline.splice(+p[1], 1); renderInlineItems(f, i, container); renderPreview(); }); });
+  }
+  function changeType(f, t) {
+    f.type = t;
+    if (t === 'scale') { if (f.min == null) f.min = 1; if (f.max == null) f.max = 5; }
+    if ((t === 'single_choice' || t === 'multi_choice')) { if (!f.optionsRef && !(f.optionsInline && f.optionsInline.length)) f.optionsInline = [{ code: 'opt1', label: '選択肢1' }]; }
+    else { delete f.optionsInline; delete f.optionsRef; }
+  }
+
+  // ---------- ライブプレビュー ----------
+  function renderPreview() {
+    renderMeta();
+    var form = $('preview');
+    form.innerHTML = survey.fields.map(function (f) {
+      return '<div style="margin-bottom:10px"><label class="fl">' + esc(f.label) + (f.required ? ' <span style="color:#c0392b">*</span>' : '') +
+        ' <span class="muted">(' + esc(f.key) + ')</span></label>' + previewControl(f) +
+        (f.help ? '<div class="muted">' + esc(f.help) + '</div>' : '') + '</div>';
+    }).join('') || '<div class="muted">項目を追加するとここにフォームが表示されます。</div>';
+  }
+  function previewControl(f) {
+    switch (f.type) {
+      case 'textarea': return '<textarea disabled></textarea>';
+      case 'number': return '<input type="number" disabled>';
+      case 'scale': return '<input type="number" min="' + (f.min||1) + '" max="' + (f.max||5) + '" disabled>';
+      case 'date': return '<input type="date" disabled>';
+      case 'datetime': return '<input type="datetime-local" disabled>';
+      case 'single_choice': {
+        var items = Core.resolveOptions(survey, f);
+        return '<select disabled><option>（選択）</option>' + items.map(function (it) { return '<option>' + esc(it.label) + '</option>'; }).join('') + '</select>' +
+          (items.length ? '' : '<div class="muted" style="color:#c0392b">選択肢未解決</div>');
+      }
+      case 'multi_choice': {
+        var its = Core.resolveOptions(survey, f);
+        return '<div class="choices">' + its.map(function (it) { return '<label><input type="checkbox" disabled> ' + esc(it.label) + '</label>'; }).join('') + '</div>' +
+          (its.length ? '' : '<div class="muted" style="color:#c0392b">選択肢未解決</div>');
+      }
+      default: return '<input type="text" disabled>';
+    }
+  }
+
+  // ---------- 保存 / 読込 ----------
+  $('newBtn').addEventListener('click', function () {
+    if (!confirm('新規作成します。未保存の内容は失われます。')) return;
+    survey = Core.makeEmptySurvey(); renderAll();
+  });
+  $('loadFile').addEventListener('change', function (e) {
+    var file = e.target.files[0]; if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try { var obj = JSON.parse(r.result); if (!obj.fields) throw new Error('fields がありません');
+        survey = obj; if (!survey.optionSets) survey.optionSets = []; if (!survey.changelog) survey.changelog = [];
+        renderAll(); $('saveErr').textContent = '';
+      } catch (err) { $('saveErr').textContent = '読込失敗: ' + err.message; }
+    };
+    r.readAsText(file, 'utf-8'); e.target.value = '';
+  });
+  $('saveBtn').addEventListener('click', function () { doSave(false); });
+  $('saveRevBtn').addEventListener('click', function () { doSave(true); });
+  function doSave(revise) {
+    var errs = Core.validateSurvey(survey);
+    if (errs.length) { $('saveErr').textContent = '保存前エラー:\n・' + errs.join('\n・'); return; }
+    $('saveErr').textContent = '';
+    var now = new Date().toISOString();
+    if (revise) {
+      survey.version = (survey.version || 1) + 1;
+      var note = prompt('改訂内容（changelog）', '') || '改訂';
+      survey.changelog = survey.changelog || [];
+      survey.changelog.push({ version: survey.version, at: now, note: note });
+    }
+    survey.updatedAt = now;
+    var name = (slug(survey.title) || 'survey') + '.survey.json';
+    downloadText(JSON.stringify(survey, null, 2), name, 'application/json');
+    renderMeta();
+    $('saveErr').textContent = ''; $('saveErr').className = 'ok'; $('saveErr').textContent = name + ' を保存しました（v' + survey.version + '）';
+    setTimeout(function () { $('saveErr').className = 'err'; $('saveErr').textContent = ''; }, 4000);
+  }
+
+  function downloadText(text, name, mime) {
+    var blob = new Blob([text], { type: (mime || 'text/plain') + ';charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a'); a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+  }
+  function slug(s) { return String(s || '').replace(/[^\w一-龠ぁ-んァ-ヴー]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40); }
+
+  function renderAll() { renderMeta(); renderOptSets(); renderFields(); renderPreview(); }
+  renderAll();
+})();
+</script>
+</body>
+</html>

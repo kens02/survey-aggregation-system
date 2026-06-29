@@ -1,0 +1,103 @@
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "version": 1,
+  "title": "インシデント報告アンケート",
+  "description": "業務システム・製造現場で発生したインシデントの報告フォーム。長文の経緯記述を含む。",
+  "createdAt": "2026-06-01T09:00:00+09:00",
+  "updatedAt": "2026-06-01T09:00:00+09:00",
+  "changelog": [
+    { "version": 1, "at": "2026-06-01T09:00:00+09:00", "note": "初版" }
+  ],
+  "optionSets": [
+    {
+      "id": "dept-master",
+      "name": "部署マスタ",
+      "items": [
+        { "code": "D001", "label": "情報システム部" },
+        { "code": "D002", "label": "製造部" },
+        { "code": "D003", "label": "品質保証部" },
+        { "code": "D004", "label": "物流部" },
+        { "code": "D099", "label": "その他" }
+      ]
+    },
+    {
+      "id": "category-master",
+      "name": "事象分類マスタ",
+      "items": [
+        { "code": "C01", "label": "システム障害" },
+        { "code": "C02", "label": "設備故障" },
+        { "code": "C03", "label": "人的ミス" },
+        { "code": "C04", "label": "外部要因" },
+        { "code": "C05", "label": "セキュリティ" }
+      ]
+    }
+  ],
+  "fields": [
+    {
+      "key": "title",
+      "label": "件名",
+      "type": "text",
+      "required": true,
+      "help": "インシデントの概要を一行で。"
+    },
+    {
+      "key": "department",
+      "label": "報告部署",
+      "type": "single_choice",
+      "required": true,
+      "optionsRef": "dept-master"
+    },
+    {
+      "key": "category",
+      "label": "事象分類",
+      "type": "multi_choice",
+      "required": false,
+      "optionsRef": "category-master",
+      "multiSeparator": ";"
+    },
+    {
+      "key": "severity",
+      "label": "重大度",
+      "type": "single_choice",
+      "required": true,
+      "optionsInline": [
+        { "code": "S1", "label": "軽微" },
+        { "code": "S2", "label": "中程度" },
+        { "code": "S3", "label": "重大" },
+        { "code": "S4", "label": "致命的" }
+      ]
+    },
+    {
+      "key": "impactScore",
+      "label": "影響度スコア",
+      "type": "scale",
+      "required": false,
+      "min": 1,
+      "max": 5,
+      "labels": ["影響なし", "小", "中", "大", "甚大"]
+    },
+    {
+      "key": "occurredAt",
+      "label": "発生日時",
+      "type": "datetime",
+      "required": true
+    },
+    {
+      "key": "body",
+      "label": "経緯・詳細",
+      "type": "textarea",
+      "required": true,
+      "help": "発生から収束までの経緯、原因、対応、再発防止策を記述。"
+    },
+    {
+      "key": "recovered",
+      "label": "復旧済み",
+      "type": "single_choice",
+      "required": true,
+      "optionsInline": [
+        { "code": "Y", "label": "復旧済み" },
+        { "code": "N", "label": "未復旧" }
+      ]
+    }
+  ]
+}
