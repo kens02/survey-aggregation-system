@@ -44,13 +44,34 @@
 </header>
 <main>
   <div class="panel">
-    <h2>1. 回答ファイルの読込（複数選択可）</h2>
+    <h2>1. 回答ファイルの読込（複数選択可・JSON/CSV）</h2>
     <div class="btnbar">
-      <input type="file" id="files" accept=".json,application/json" multiple aria-label="回答ファイル">
+      <input type="file" id="files" accept=".json,.csv,application/json,text/csv" multiple aria-label="回答ファイル">
       <button type="button" class="sec" id="clearBtn">クリア</button>
     </div>
+    <div class="btnbar" style="margin-top:8px">
+      <label class="muted">CSV解釈用の定義:
+        <input type="file" id="surveyForCsv" accept=".json,.survey.json" aria-label="CSV解釈用の定義ファイル"></label>
+      <span id="csvSurveyInfo" class="muted">（CSV取込にはSurveyDefinitionまたはJSON回答が必要）</span>
+    </div>
+    <div class="btnbar" style="margin-top:8px">
+      <label class="muted">エンコーディング:
+        <select id="encSel">
+          <option value="">自動判定</option>
+          <option value="utf-8">UTF-8固定</option>
+          <option value="shift_jis">Shift-JIS固定</option>
+        </select></label>
+    </div>
     <div id="fileList" style="margin-top:8px"></div>
-    <div id="loadErr" class="err" role="alert" aria-live="polite"></div>
+    <div id="loadErr" class="err" role="alert" aria-live="polite" style="white-space:pre-wrap"></div>
+    <div id="rowErrPanel" hidden style="margin-top:8px">
+      <details open>
+        <summary class="err"><b id="rowErrCount">0</b> 件の行エラー（取込から除外）</summary>
+        <div class="scrollx" style="max-height:200px;margin-top:6px">
+          <table id="rowErrTable"><thead><tr><th>ファイル</th><th>行</th><th>列</th><th>理由</th></tr></thead><tbody></tbody></table>
+        </div>
+      </details>
+    </div>
   </div>
 
   <div class="panel" id="statsPanel" hidden>
@@ -92,12 +113,37 @@
   var $ = function (id) { return document.getElementById(id); };
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]); }); }
 
-  var inputs = [];      // [{name, survey, records}]
+  var inputs = [];      // [{name, survey, records, encoding?}]
   var merged = null;    // Core.mergeResponses 結果
   var columns = [];     // 表示列 [{key,label,field}]
   var view = [];        // フィルタ後の行
   var sortKey = null, sortDir = 1;
   var page = 0;
+  var csvSurvey = null; // CSV解釈用に明示ロードした定義
+  var rowErrors = [];   // [{file,row,key,message}]
+
+  // CSV解釈用の定義を明示ロード
+  $('surveyForCsv').addEventListener('change', function (e) {
+    var file = e.target.files[0];
+    if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        csvSurvey = JSON.parse(r.result);
+        if (!csvSurvey.fields) throw new Error('fields がありません');
+        $('csvSurveyInfo').textContent = '定義: ' + csvSurvey.title + '（v' + csvSurvey.version + '）';
+        $('csvSurveyInfo').className = 'ok';
+      } catch (err) { $('csvSurveyInfo').textContent = '定義読込失敗: ' + err.message; $('csvSurveyInfo').className = 'err'; }
+    };
+    r.readAsText(file, 'utf-8');
+  });
+
+  // CSV解釈に使う定義: 明示ロード → ロード済みJSONのスナップショット
+  function surveyForCsv() {
+    if (csvSurvey) return csvSurvey;
+    for (var i = 0; i < inputs.length; i++) if (inputs[i].survey) return inputs[i].survey;
+    return null;
+  }
 
   $('files').addEventListener('change', function (e) {
     var fl = Array.prototype.slice.call(e.target.files);
@@ -105,32 +151,56 @@
     if (!remaining) return;
     $('loadErr').textContent = '';
     fl.forEach(function (file) {
+      var isCsv = /\.csv$/i.test(file.name);
       var r = new FileReader();
       r.onload = function () {
         try {
-          var obj = JSON.parse(r.result);
-          var parsed = Core.parseResponsesFile(obj);
-          inputs.push({ name: file.name, survey: parsed.survey, records: parsed.records });
+          if (isCsv) loadCsv(file.name, r.result);
+          else {
+            var parsed = Core.parseResponsesFile(JSON.parse(r.result));
+            inputs.push({ name: file.name, survey: parsed.survey, records: parsed.records });
+          }
         } catch (err) {
           $('loadErr').textContent += file.name + ': ' + err.message + '\n';
         }
         if (--remaining === 0) rebuild();
       };
-      r.readAsText(file, 'utf-8');
+      if (isCsv) r.readAsArrayBuffer(file);
+      else r.readAsText(file, 'utf-8');
     });
     e.target.value = '';
   });
 
+  function loadCsv(name, arrayBuffer) {
+    var sv = surveyForCsv();
+    if (!sv) throw new Error('CSV解釈用のSurveyDefinitionが必要です（定義またはJSON回答を先に読込）');
+    var dec = Core.decodeBytes(new Uint8Array(arrayBuffer), $('encSel').value || null);
+    var rows = Core.parseCsv(dec.text);
+    var res = Core.csvToRecords(sv, rows, []);
+    res.errors.forEach(function (er) { rowErrors.push({ file: name, row: er.row, key: er.key, message: er.message }); });
+    inputs.push({ name: name + '（' + dec.encoding + (dec.bomStripped ? '/BOM' : '') + '）', survey: sv, records: res.records });
+  }
+
   $('clearBtn').addEventListener('click', function () {
-    inputs = []; merged = null; view = [];
-    $('statsPanel').hidden = $('tablePanel').hidden = true;
+    inputs = []; merged = null; view = []; rowErrors = [];
+    $('statsPanel').hidden = $('tablePanel').hidden = $('rowErrPanel').hidden = true;
     $('fileList').innerHTML = ''; $('loadErr').textContent = '';
   });
+
+  function renderRowErrors() {
+    if (!rowErrors.length) { $('rowErrPanel').hidden = true; return; }
+    $('rowErrPanel').hidden = false;
+    $('rowErrCount').textContent = rowErrors.length;
+    $('rowErrTable').querySelector('tbody').innerHTML = rowErrors.map(function (e) {
+      return '<tr><td>' + esc(e.file) + '</td><td>' + e.row + '</td><td>' + esc(e.key) + '</td><td>' + esc(e.message) + '</td></tr>';
+    }).join('');
+  }
 
   function rebuild() {
     $('fileList').innerHTML = inputs.map(function (i) {
       return '<span class="filechip">' + esc(i.name) + '（' + i.records.length + '件）</span>';
     }).join('');
+    renderRowErrors();
     if (!inputs.length) return;
     merged = Core.mergeResponses(inputs);
     $('sTotal').textContent = merged.stats.total;

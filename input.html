@@ -75,6 +75,8 @@
     </div>
     <div class="btnbar" style="margin-top:12px">
       <button type="button" id="saveBtn">💾 回答ファイル(JSON)を保存</button>
+      <button type="button" class="sec" id="saveCsvBtn">📄 CSV(Excel往復用)で保存</button>
+      <label class="muted" style="font-weight:normal"><input type="checkbox" id="labelCols"> ラベル列を併記</label>
       <button type="button" class="sec" id="clearAllBtn">全件クリア</button>
       <span id="saveNote" class="muted"></span>
     </div>
@@ -316,6 +318,13 @@
     var name = (slug(survey.title) || 'survey') + '.responses.json';
     download(blob, name);
     $('saveNote').textContent = name + ' を保存しました（' + records.length + '件）';
+  });
+  $('saveCsvBtn').addEventListener('click', function () {
+    var csv = Core.responsesToCsv(survey, records, { labelColumns: $('labelCols').checked });
+    var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+    var name = (slug(survey.title) || 'survey') + '.responses.csv';
+    download(blob, name);
+    $('saveNote').textContent = name + ' を保存しました（BOM付きUTF-8 / ' + records.length + '件）';
   });
   $('clearAllBtn').addEventListener('click', function () {
     if (!confirm('入力済みの全件を破棄しますか？')) return;

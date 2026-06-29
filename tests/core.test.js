@@ -58,5 +58,65 @@ const parsed = Core.parseResponsesFile(respFile);
 eq(parsed.records.length, 3, 'parse records=3');
 ok(parsed.survey && parsed.survey.id, 'parse survey snapshot present');
 
+// ===== CSV往復テスト =====
+// RFC4180: 埋め込み改行・カンマ・クォートの往復
+const rt = [['a', 'b,c', 'd"e', 'f\ng']];
+eq(Core.parseCsv(Core.toCsv(rt)), rt, 'CSV round-trip quoting');
+
+// 末尾改行あり/なし
+eq(Core.parseCsv('x,y\r\n1,2\r\n'), [['x','y'],['1','2']], 'parse trailing CRLF');
+eq(Core.parseCsv('x,y\n1,2'), [['x','y'],['1','2']], 'parse no trailing newline');
+
+// responses -> CSV -> records 往復（codeで保持）
+const csv = Core.responsesToCsv(survey, respFile.records);
+ok(csv.charCodeAt(0) === 0xFEFF, 'export has BOM');
+const rows = Core.parseCsv(csv.replace(/^﻿/, ''));
+const back = Core.csvToRecords(survey, rows);
+eq(back.errors.length, 0, 'csv reimport no errors: ' + JSON.stringify(back.errors));
+eq(back.stats.inserted, 3, 'csv reimport inserted 3');
+eq(back.records.find(r => r.responseId === 'a0000000-0000-4000-8000-000000000002').answers.category, ['C02','C03'], 'multi_choice codes preserved');
+// 埋め込み改行を含む本文が保たれる
+ok(back.records[0].answers.body.indexOf('\n') >= 0, 'embedded newline preserved in body');
+
+// upsert: 既存より新しい submittedAt で更新、古いは無視
+const existing = [{ responseId: 'a0000000-0000-4000-8000-000000000001', surveyId: survey.id, surveyVersion: 1, reportedAt: '2026-06-10T14:30:00+09:00', submittedAt: '2026-06-10T15:00:00+09:00', answers: { title: '旧', department: 'D001', severity: 'S2', occurredAt: '2026-06-10T13:50:00+09:00', body: 'x', recovered: 'Y' } }];
+const upRows = [['responseId','reportedAt','submittedAt','title','department','severity','occurredAt','body','recovered'],
+  ['a0000000-0000-4000-8000-000000000001','2026-06-10T14:30:00+09:00','2026-07-01T00:00:00Z','新','D001','S2','2026-06-10T13:50:00+09:00','x','Y']];
+const up = Core.csvToRecords(survey, upRows, existing);
+eq(up.stats.updated, 1, 'upsert updated=1');
+eq(up.records[0].answers.title, '新', 'upsert took newer');
+
+// label フォールバック: code列にlabelが入っていてもcodeへ解決
+const labRows = [['responseId','reportedAt','submittedAt','title','department','severity','occurredAt','body','recovered'],
+  ['','2026-06-10T14:30:00+09:00','2026-06-10T15:00:00Z','t','物流部','重大','2026-06-10T13:50:00+09:00','x','復旧済み']];
+const lab = Core.csvToRecords(survey, labRows);
+eq(lab.errors.length, 0, 'label fallback no errors: ' + JSON.stringify(lab.errors));
+eq(lab.records[lab.records.length-1].answers.department, 'D004', 'label->code dept');
+eq(lab.records[lab.records.length-1].answers.severity, 'S3', 'label->code severity');
+
+// 不正行は隔離（行単位エラー、正常行は取込）
+const badRows = [['responseId','reportedAt','submittedAt','title','department','severity','occurredAt','body','recovered'],
+  ['','2026-06-10T10:00:00Z','2026-06-10T10:00:00Z','ok','D001','S1','2026-06-10T09:00:00Z','本文','Y'],
+  ['','2026-06-10T10:00:00Z','2026-06-10T10:00:00Z','ng','ZZZ','S1','2026-06-10T09:00:00Z','本文','Y']];
+const bad2 = Core.csvToRecords(survey, badRows);
+eq(bad2.stats.inserted, 1, 'bad row isolated, good row inserted');
+eq(bad2.stats.skipped, 1, 'bad row skipped');
+ok(bad2.errors.some(e => e.row === 2 && e.key === 'department'), 'bad row reported with row number');
+
+// 日付正規化: Excel書式 YYYY/MM/DD HH:mm
+eq(Core.normalizeDateTime('2026/06/10 14:30'), new Date(2026,5,10,14,30).toISOString(), 'Excel date normalized');
+const de = []; Core.normalizeDateTime('10-06-2026', de, 5, 'reportedAt');
+ok(de.length === 1, 'ambiguous date rejected');
+
+// エンコーディング: BOM付きUTF-8 と Shift-JIS 判定
+const utf8 = new Uint8Array([0xEF,0xBB,0xBF, 0x41]); // BOM + 'A'
+eq(Core.decodeBytes(utf8).encoding, 'utf-8', 'BOM -> utf-8');
+eq(Core.decodeBytes(utf8).text, 'A', 'BOM stripped & decoded');
+// '日' Shift-JIS = 0x93 0xFA
+const sjis = new Uint8Array([0x93, 0xFA]);
+const dec = Core.decodeBytes(sjis);
+eq(dec.encoding, 'shift_jis', 'no BOM -> shift_jis');
+eq(dec.text, '日', 'shift_jis decoded');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
