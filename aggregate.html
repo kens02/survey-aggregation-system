@@ -35,6 +35,15 @@
   .filechip { font-size: 12px; background: #eef1f4; border-radius: 10px; padding: 2px 10px; margin: 2px; display: inline-block; }
   .bodycell { max-width: 360px; white-space: pre-wrap; }
   .pager { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+  mark { background: #ffe066; color: inherit; padding: 0 1px; border-radius: 2px; }
+  .ct th, .ct td { text-align: right; } .ct th:first-child, .ct td:first-child { text-align: left; }
+  .ct .total { font-weight: 700; background: #eef1f4; }
+  .bar { display: inline-block; background: #1f3a5f; height: 14px; border-radius: 2px; vertical-align: middle; }
+  @media print {
+    header, .panel#cfgPanel .btnbar, #files, #clearBtn, .btnbar input, .btnbar button, .pager, #cfgPanel input { display: none !important; }
+    .panel { border: none; box-shadow: none; }
+    body { background: #fff; }
+  }
 </style>
 </head>
 <body>
@@ -85,13 +94,26 @@
     </div>
   </div>
 
+  <div class="panel" id="cfgPanel" hidden>
+    <h2>3. 集計設定（任意）</h2>
+    <div class="btnbar">
+      <label class="muted">aggconfig 読込: <input type="file" id="cfgFile" accept=".json"></label>
+      <span id="cfgInfo" class="muted">未適用</span>
+      <button type="button" class="sec" id="cfgClear" hidden>設定解除</button>
+    </div>
+    <div id="filterInfo2" class="muted" style="margin-top:6px"></div>
+  </div>
+
   <div class="panel" id="tablePanel" hidden>
-    <h2>3. 一覧</h2>
+    <h2>4. 一覧</h2>
     <div class="btnbar" style="margin-bottom:10px">
-      <input type="text" id="search" placeholder="絞り込み（全列を横断検索）" aria-label="検索" style="min-width:260px">
+      <input type="text" id="search" placeholder="全文検索（空白区切り・本文ハイライト）" aria-label="検索" style="min-width:300px">
+      <select id="searchMode" aria-label="検索モード"><option value="AND">AND</option><option value="OR">OR</option></select>
       <span id="filterInfo" class="muted"></span>
       <span style="flex:1"></span>
-      <button type="button" class="sec" id="exportJsonBtn">JSONで保存</button>
+      <button type="button" class="sec" id="exportCsvBtn">CSV出力</button>
+      <button type="button" class="sec" id="exportJsonBtn">JSON出力</button>
+      <button type="button" class="sec" id="printBtn">印刷レポート</button>
     </div>
     <div class="scrollx">
       <table id="table"><thead></thead><tbody></tbody></table>
@@ -103,6 +125,28 @@
       <span class="muted">表示件数</span>
       <select id="pageSize"><option>50</option><option>100</option><option>200</option></select>
     </div>
+  </div>
+
+  <div class="panel" id="crossPanel" hidden>
+    <h2>5. クロス集計</h2>
+    <div class="btnbar" style="margin-bottom:10px">
+      <label class="muted">行軸 <select id="ctRows"></select></label>
+      <label class="muted">列軸 <select id="ctCols"></select></label>
+      <label class="muted">値 <select id="ctOp"><option value="count">件数</option><option value="avg">平均</option><option value="sum">合計</option></select></label>
+      <label class="muted" id="ctFieldWrap" hidden>対象 <select id="ctField"></select></label>
+      <span class="muted">（現在の絞り込み結果に対して集計）</span>
+    </div>
+    <div class="scrollx"><div id="crossOut"></div></div>
+  </div>
+
+  <div class="panel" id="tsPanel" hidden>
+    <h2>6. 時系列集計</h2>
+    <div class="btnbar" style="margin-bottom:10px">
+      <label class="muted">粒度 <select id="tsGran"><option value="day">日</option><option value="week">週</option><option value="month" selected>月</option></select></label>
+      <label class="muted">日付項目 <select id="tsField"></select></label>
+      <label class="muted">系列 <select id="tsGroup"></select></label>
+    </div>
+    <div id="tsOut" class="scrollx"></div>
   </div>
 </main>
 
@@ -121,6 +165,7 @@
   var page = 0;
   var csvSurvey = null; // CSV解釈用に明示ロードした定義
   var rowErrors = [];   // [{file,row,key,message}]
+  var config = { filters: [], search: {}, crosstab: {}, timeseries: {} }; // 適用中の集計設定
 
   // CSV解釈用の定義を明示ロード
   $('surveyForCsv').addEventListener('change', function (e) {
@@ -211,8 +256,32 @@
     $('statsPanel').hidden = false;
 
     buildColumns();
+    populateAxisSelects();
     applyFilter();
-    $('tablePanel').hidden = false;
+    $('cfgPanel').hidden = $('tablePanel').hidden = $('crossPanel').hidden = $('tsPanel').hidden = false;
+  }
+
+  function primarySurvey() { var k = Object.keys(merged.surveys)[0]; return k ? merged.surveys[k] : null; }
+
+  function axisOptionsHtml(selected, includeEmpty) {
+    var html = includeEmpty ? '<option value="">（なし）</option>' : '';
+    html += '<option value="reportedAt"' + (selected === 'reportedAt' ? ' selected' : '') + '>報告日時</option>';
+    columns.filter(function (c) { return !c.meta; }).forEach(function (c) {
+      html += '<option value="' + esc(c.key) + '"' + (selected === c.key ? ' selected' : '') + '>' + esc(c.label) + '</option>';
+    });
+    return html;
+  }
+  function populateAxisSelects() {
+    $('ctRows').innerHTML = axisOptionsHtml((config.crosstab && config.crosstab.rows) || firstChoiceKey(), false);
+    $('ctCols').innerHTML = axisOptionsHtml((config.crosstab && config.crosstab.cols) || 'reportedAt', false);
+    $('ctField').innerHTML = axisOptionsHtml(null, false);
+    $('tsField').innerHTML = axisOptionsHtml((config.timeseries && config.timeseries.dateField) || 'reportedAt', false);
+    $('tsGroup').innerHTML = axisOptionsHtml((config.timeseries && config.timeseries.groupBy) || '', true);
+    if (config.timeseries && config.timeseries.granularity) $('tsGran').value = config.timeseries.granularity;
+  }
+  function firstChoiceKey() {
+    var c = columns.find(function (x) { return x.field && (x.field.type === 'single_choice' || x.field.type === 'multi_choice'); });
+    return c ? c.key : 'reportedAt';
   }
 
   // 全定義のfieldをkey単位で統合（版混在対応）
@@ -235,16 +304,20 @@
     return Core.displayValue(survey, f, rec.answers ? rec.answers[col.key] : undefined);
   }
 
-  // ---- フィルタ・ソート ----
+  // ---- フィルタ・ソート・全文検索 ----
+  var hlTerms = [];
   $('search').addEventListener('input', function () { page = 0; applyFilter(); });
+  $('searchMode').addEventListener('change', function () { page = 0; applyFilter(); });
   function applyFilter() {
-    var q = $('search').value.trim().toLowerCase();
-    var rows = merged.records.slice();
+    var sv = primarySurvey();
+    var rows = Core.applyFilters(merged.records, sv, config.filters || []);
+    var baseN = rows.length;
+    var q = $('search').value.trim();
     if (q) {
-      rows = rows.filter(function (rec) {
-        return columns.some(function (col) { return String(cellValue(rec, col)).toLowerCase().indexOf(q) >= 0; });
-      });
-    }
+      var spec = { query: q, mode: $('searchMode').value, fields: (config.search && config.search.fields) || null };
+      rows = Core.searchRecords(rows, sv, spec);
+      hlTerms = Core.searchTerms(spec);
+    } else { hlTerms = []; }
     if (sortKey) {
       var col = columns.find(function (c) { return c.key === sortKey; });
       rows.sort(function (a, b) {
@@ -253,8 +326,11 @@
       });
     }
     view = rows;
-    $('filterInfo').textContent = q ? (view.length + ' / ' + merged.records.length + ' 件') : (merged.records.length + ' 件');
+    $('filterInfo').textContent = (q ? (view.length + ' / ' + baseN + ' 件（絞込）') : (baseN + ' 件')) +
+      (config.filters && config.filters.length ? ' ※設定フィルタ適用中' : '');
     render();
+    renderCross();
+    renderTimeseries();
   }
 
   function render() {
@@ -271,8 +347,10 @@
     $('table').querySelector('tbody').innerHTML = slice.map(function (rec) {
       return '<tr>' + columns.map(function (c) {
         var val = cellValue(rec, c);
+        var isText = c.field && (c.field.type === 'textarea' || c.field.type === 'text');
         var cls = (c.field && c.field.type === 'textarea') ? ' class="bodycell"' : '';
-        return '<td' + cls + '>' + esc(val) + '</td>';
+        var html = (isText && hlTerms.length) ? Core.highlight(val, hlTerms) : esc(val);
+        return '<td' + cls + '>' + html + '</td>';
       }).join('') + '</tr>';
     }).join('');
 
@@ -294,16 +372,104 @@
   $('next').addEventListener('click', function () { page++; render(); });
   $('pageSize').addEventListener('change', function () { page = 0; render(); });
 
-  // ---- エクスポート（結合結果JSON）----
-  $('exportJsonBtn').addEventListener('click', function () {
-    var survey = merged.surveys[Object.keys(merged.surveys)[0]] || null;
-    var data = Core.buildResponsesFile(survey, merged.records, '0.1.0');
-    var blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-    var url = URL.createObjectURL(blob);
-    var a = document.createElement('a');
-    a.href = url; a.download = 'merged.responses.json'; document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+  // ---- クロス集計 ----
+  ['ctRows','ctCols','ctOp','ctField'].forEach(function (id) { $(id).addEventListener('change', function () {
+    $('ctFieldWrap').hidden = $('ctOp').value === 'count'; renderCross();
+  }); });
+  function renderCross() {
+    if (!merged) return;
+    var sv = primarySurvey();
+    var spec = { rows: $('ctRows').value, cols: $('ctCols').value, value: { op: $('ctOp').value, field: $('ctOp').value === 'count' ? undefined : $('ctField').value } };
+    var ct = Core.crosstab(view, sv, spec);
+    var h = '<table class="ct"><thead><tr><th>' + esc($('ctRows').selectedOptions[0].text) + ' \\ ' + esc($('ctCols').selectedOptions[0].text) + '</th>';
+    ct.colKeys.forEach(function (c) { h += '<th>' + esc(c) + '</th>'; });
+    h += '<th class="total">計</th></tr></thead><tbody>';
+    ct.rowKeys.forEach(function (rk, i) {
+      h += '<tr><td>' + esc(rk) + '</td>';
+      ct.matrix[i].forEach(function (v) { h += '<td>' + (v == null ? '' : v) + '</td>'; });
+      h += '<td class="total">' + ct.rowTotals[i] + '</td></tr>';
+    });
+    h += '<tr class="total"><td>計</td>';
+    ct.colTotals.forEach(function (v) { h += '<td>' + v + '</td>'; });
+    h += '<td>' + ct.grand + '</td></tr></tbody></table>';
+    if (!ct.rowKeys.length) h = '<div class="muted">データがありません。</div>';
+    $('crossOut').innerHTML = h;
+  }
+
+  // ---- 時系列（DOM棒グラフ）----
+  ['tsGran','tsField','tsGroup'].forEach(function (id) { $(id).addEventListener('change', renderTimeseries); });
+  function renderTimeseries() {
+    if (!merged) return;
+    var sv = primarySurvey();
+    var spec = { granularity: $('tsGran').value, dateField: $('tsField').value, value: { op: 'count' }, groupBy: $('tsGroup').value || undefined };
+    var ts = Core.timeseries(view, sv, spec);
+    if (!ts.buckets.length) { $('tsOut').innerHTML = '<div class="muted">データがありません。</div>'; return; }
+    var max = 1;
+    ts.series.forEach(function (s) { ts.values[s].forEach(function (v) { if (v > max) max = v; }); });
+    var h = '<table class="ct"><thead><tr><th>期間</th>';
+    ts.series.forEach(function (s) { h += '<th>' + esc(s) + '</th>'; });
+    h += '<th>グラフ</th></tr></thead><tbody>';
+    ts.buckets.forEach(function (b, bi) {
+      h += '<tr><td>' + esc(b) + '</td>';
+      var total = 0;
+      ts.series.forEach(function (s) { var v = ts.values[s][bi] || 0; total += v; h += '<td>' + v + '</td>'; });
+      var w = Math.round(total / max * 200);
+      h += '<td><span class="bar" style="width:' + w + 'px" title="' + total + '"></span> ' + total + '</td></tr>';
+    });
+    h += '</tbody></table>';
+    $('tsOut').innerHTML = h;
+  }
+
+  // ---- 集計設定の読込 ----
+  $('cfgFile').addEventListener('change', function (e) {
+    var file = e.target.files[0]; if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var obj = JSON.parse(r.result);
+        if (obj.fileType && obj.fileType !== 'aggconfig') throw new Error('aggconfig ではありません');
+        config = Object.assign({ filters: [], search: {}, crosstab: {}, timeseries: {} }, obj);
+        $('cfgInfo').textContent = '適用: ' + (config.name || config.id || file.name); $('cfgInfo').className = 'ok';
+        $('cfgClear').hidden = false;
+        if (config.search && config.search.query) $('search').value = config.search.query;
+        if (config.search && config.search.mode) $('searchMode').value = config.search.mode;
+        $('filterInfo2').textContent = describeFilters(config.filters);
+        if (merged) { populateAxisSelects(); $('ctFieldWrap').hidden = $('ctOp').value === 'count'; applyFilter(); }
+      } catch (err) { $('cfgInfo').textContent = '読込失敗: ' + err.message; $('cfgInfo').className = 'err'; }
+    };
+    r.readAsText(file, 'utf-8'); e.target.value = '';
   });
+  $('cfgClear').addEventListener('click', function () {
+    config = { filters: [], search: {}, crosstab: {}, timeseries: {} };
+    $('cfgInfo').textContent = '未適用'; $('cfgInfo').className = 'muted'; $('cfgClear').hidden = true;
+    $('filterInfo2').textContent = ''; $('search').value = '';
+    if (merged) { populateAxisSelects(); applyFilter(); }
+  });
+  function describeFilters(filters) {
+    if (!filters || !filters.length) return '';
+    return 'フィルタ: ' + filters.map(function (f) {
+      if (f.type === 'dateRange') return '期間[' + (f.from || '') + '〜' + (f.to || '') + ']';
+      if (f.type === 'fieldValue') return f.field + ' ' + f.op + ' ' + JSON.stringify(f.values);
+      if (f.type === 'fullText') return '全文「' + f.query + '」';
+      return f.type;
+    }).join(' / ');
+  }
+
+  // ---- 出力 ----
+  function dl(blob, name) {
+    var url = URL.createObjectURL(blob); var a = document.createElement('a');
+    a.href = url; a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+  }
+  $('exportJsonBtn').addEventListener('click', function () {
+    var data = Core.buildResponsesFile(primarySurvey(), view, '0.1.0');
+    dl(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json;charset=utf-8' }), 'export.responses.json');
+  });
+  $('exportCsvBtn').addEventListener('click', function () {
+    var csv = Core.responsesToCsv(primarySurvey(), view);
+    dl(new Blob([csv], { type: 'text/csv;charset=utf-8' }), 'export.responses.csv');
+  });
+  $('printBtn').addEventListener('click', function () { window.print(); });
 })();
 </script>
 </body>

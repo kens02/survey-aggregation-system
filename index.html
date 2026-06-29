@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>汎用アンケート／報告集計システム</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; background: #f5f6f8; color: #1a1a1a; line-height: 1.6; }
+  header { background: #2c3e50; color: #fff; padding: 20px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 4px 0 0; opacity: .85; font-size: 13px; }
+  main { max-width: 880px; margin: 24px auto; padding: 0 16px; }
+  .cards { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  @media (max-width: 720px) { .cards { grid-template-columns: 1fr; } }
+  a.card { display: block; background: #fff; border: 1px solid #dde1e6; border-radius: 10px; padding: 18px; text-decoration: none; color: inherit; transition: box-shadow .15s, transform .15s; }
+  a.card:hover { box-shadow: 0 4px 16px rgba(0,0,0,.1); transform: translateY(-2px); }
+  a.card .n { font-size: 12px; color: #fff; background: #2c3e50; border-radius: 12px; padding: 1px 10px; }
+  a.card h2 { margin: 8px 0 4px; font-size: 17px; }
+  a.card p { margin: 0; font-size: 13px; color: #667; }
+  .flow { background: #fff; border: 1px solid #dde1e6; border-radius: 10px; padding: 18px; margin-top: 20px; font-size: 14px; }
+  .flow code { background: #eef1f4; padding: 2px 6px; border-radius: 4px; }
+  .muted { color: #778; font-size: 13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>汎用アンケート／報告集計システム</h1>
+  <p>サーバ不要・完全オフライン（file://）で動作。データはファイル入出力が正本。</p>
+</header>
+<main>
+  <div class="cards">
+    <a class="card" href="create.html"><span class="n">1</span><h2>アンケート作成</h2><p>テンプレート設計・選択肢マスタ定義・ライブプレビュー</p></a>
+    <a class="card" href="input.html"><span class="n">2</span><h2>アンケート入力</h2><p>定義に従い複数件を追記入力 → JSON/CSV保存</p></a>
+    <a class="card" href="settings.html"><span class="n">3</span><h2>集計項目設定</h2><p>ダミーデータでプレビューしながら集計軸を設計</p></a>
+    <a class="card" href="aggregate.html"><span class="n">4</span><h2>集計・分析</h2><p>結合・全文検索・クロス集計・時系列・出力</p></a>
+  </div>
+  <div class="flow">
+    <b>運用フロー</b><br>
+    <span class="muted">[入力者]</span> 入力画面で複数件入力 → <code>*.responses.json</code> 保存 → 共有<br>
+    <span class="muted">[集計部署]</span> 複数ファイル読込・結合・重複排除 → 必要に応じExcelで編集→CSV再取込 → 集計設定を適用 → 分析・出力
+    <div class="muted" style="margin-top:10px">仕様: <a href="docs/data-model.md">docs/data-model.md</a> ／ 使い方: <a href="README.md">README.md</a></div>
+  </div>
+</main>
+</body>
+</html>

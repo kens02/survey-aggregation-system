@@ -162,5 +162,37 @@ ok(dummies.every(d => d.responseId && d.reportedAt && d.answers), 'dummy shape')
 ok(dummies.every(d => Core.resolveOptions(survey, survey.fields.find(f=>f.key==='department')).some(it=>it.code===d.answers.department)), 'dummy choice from master');
 ok(dummies.every(d => Core.validateRecord(survey, d).ok), 'dummy records are valid');
 
+// ===== Phase5: 検索/ハイライト/クロス集計/時系列/フィルタ =====
+const recs = respFile.records;
+// 全文検索
+eq(Core.searchRecords(recs, survey, { query: 'ログイン' }).length, 1, 'search single term');
+eq(Core.searchRecords(recs, survey, { query: '停止 再発', mode: 'OR' }).length, 2, 'search OR');
+eq(Core.searchRecords(recs, survey, { query: '停止 再発', mode: 'AND' }).length, 2, 'search AND (both in rec1,rec2)');
+eq(Core.searchRecords(recs, survey, { query: '停止 ログイン', mode: 'AND' }).length, 0, 'search AND no record has both');
+eq(Core.searchRecords(recs, survey, { query: 'バッチ', fields: ['title'] }).length, 0, 'search field-scoped miss');
+eq(Core.searchRecords(recs, survey, { query: '応答遅延', fields: ['title'] }).length, 1, 'search field-scoped hit');
+// ハイライト（エスケープ + mark）
+eq(Core.highlight('a<b>再発', ['再発']), 'a&lt;b&gt;<mark>再発</mark>', 'highlight escapes + marks');
+eq(Core.highlight('再発と再度発生', ['再発','再度発生']), '<mark>再発</mark>と<mark>再度発生</mark>', 'highlight multi terms');
+// 集計値
+eq(Core.computeAgg(recs, 'count'), 3, 'agg count');
+eq(Core.computeAgg(recs, 'avg', 'impactScore'), 3, 'agg avg impact (3+4+2)/3=3');
+eq(Core.computeAgg(recs, 'max', 'impactScore'), 4, 'agg max');
+// クロス集計: department x severity
+const ct = Core.crosstab(recs, survey, { rows: 'department', cols: 'severity', value: { op: 'count' } });
+eq(ct.grand, 3, 'crosstab grand=3');
+ok(ct.rowKeys.indexOf('情報システム部') >= 0 && ct.colKeys.indexOf('中程度') >= 0, 'crosstab labels resolved');
+// 情報システム部(D001) x 中程度(S2) = 2件(record1,3)
+const ri = ct.rowKeys.indexOf('情報システム部'), ci = ct.colKeys.indexOf('中程度');
+eq(ct.matrix[ri][ci], 2, 'crosstab cell D001xS2=2');
+// 時系列(月) count
+const ts = Core.timeseries(recs, survey, { granularity: 'month', dateField: 'reportedAt', value: { op: 'count' } });
+eq(ts.buckets, ['2026-06'], 'timeseries bucket month');
+eq(ts.values['全体'], [3], 'timeseries total=3');
+eq(Core.bucketKey('2026-06-15T00:00:00+09:00', 'day'), '2026-06-15', 'bucketKey day');
+// フィルタ
+eq(Core.applyFilters(recs, survey, [{ type: 'fieldValue', field: 'department', op: 'in', values: ['D002'] }]).length, 1, 'filter fieldValue in');
+eq(Core.applyFilters(recs, survey, [{ type: 'dateRange', field: 'reportedAt', from: '2026-06-18', to: '2026-06-30' }]).length, 1, 'filter dateRange');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
