@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>集計項目設定画面</title>
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin: 0; line-height: 1.6; color: #1a1a1a; background: #f5f6f8; }
+  header { background: #6c3483; color: #fff; padding: 12px 20px; }
+  header h1 { font-size: 18px; margin: 0; }
+  header .sub { font-size: 12px; opacity: .85; }
+  main { max-width: 1280px; margin: 0 auto; padding: 16px; }
+  .panel { background: #fff; border: 1px solid #dde1e6; border-radius: 8px; padding: 14px; margin-bottom: 16px; }
+  .panel h2 { font-size: 15px; margin: 0 0 12px; border-bottom: 2px solid #6c3483; padding-bottom: 6px; }
+  label.fl { display: block; font-weight: 600; font-size: 12px; margin: 6px 0 3px; }
+  input[type=text], input[type=number], textarea, select { padding: 6px 8px; border: 1px solid #c4c9d0; border-radius: 5px; font: inherit; background: #fff; }
+  input[type=text], textarea, select { width: 100%; }
+  textarea { min-height: 56px; resize: vertical; font-family: ui-monospace, monospace; font-size: 13px; }
+  button { font: inherit; padding: 6px 12px; border-radius: 5px; border: 1px solid #6c3483; background: #6c3483; color: #fff; cursor: pointer; }
+  button.sec { background: #fff; color: #6c3483; }
+  button.tiny { padding: 2px 8px; font-size: 12px; }
+  button.danger { border-color: #c0392b; color: #c0392b; background: #fff; }
+  .btnbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .muted { color: #778; font-size: 12px; }
+  .err { color: #c0392b; font-size: 13px; }
+  .ok { color: #1e8449; }
+  .col-card { border: 1px solid #d4dae0; border-radius: 7px; padding: 10px; margin-bottom: 10px; background: #fcfafd; }
+  .col-card .top { display: flex; gap: 8px; align-items: center; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { border: 1px solid #dde1e6; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #f0eaf3; white-space: nowrap; }
+  .scrollx { overflow-x: auto; max-height: 55vh; }
+  .bodycell { max-width: 320px; white-space: pre-wrap; }
+  .pill { display:inline-block; background:#eee; border-radius:10px; padding:1px 8px; font-size:11px; }
+  .true { color:#1e8449; font-weight:600; } .false { color:#999; }
+</style>
+</head>
+<body>
+<header>
+  <h1>集計項目設定画面</h1>
+  <div class="sub">仮データでプレビューしながら集計カラム（特に本文からのderived抽出）を設計します</div>
+</header>
+<main>
+  <div class="panel">
+    <h2>1. 定義とデータソース</h2>
+    <div class="btnbar">
+      <label class="muted">定義: <input type="file" id="surveyFile" accept=".json"></label>
+      <span id="surveyInfo" class="muted">未読込</span>
+    </div>
+    <div class="btnbar" style="margin-top:8px">
+      <label class="muted">件数 <input type="number" id="dummyN" value="10" min="1" max="200" style="width:70px"></label>
+      <button type="button" class="sec tiny" id="genDummy">ダミー生成</button>
+      <label class="muted">実データ: <input type="file" id="realFile" accept=".json"></label>
+      <span id="dataInfo" class="muted"></span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>2. 集計カラム</h2>
+    <div class="btnbar">
+      <select id="newColKind">
+        <option value="direct">direct（既存項目）</option>
+        <option value="derived">derived（本文抽出）</option>
+        <option value="computed">computed（集計値）</option>
+        <option value="tag">tag（タグ）</option>
+      </select>
+      <button type="button" class="tiny" id="addCol">＋ カラム追加</button>
+    </div>
+    <div id="colList" style="margin-top:12px"></div>
+  </div>
+
+  <div class="panel">
+    <h2>3. 検索・クロス集計・時系列（設定）</h2>
+    <div class="grid2">
+      <div>
+        <label class="fl">全文検索クエリ</label><input type="text" id="searchQuery" placeholder="例: 停止 再発">
+        <div class="grid3" style="margin-top:6px">
+          <div><label class="fl">モード</label><select id="searchMode"><option>OR</option><option>AND</option></select></div>
+          <div><label class="fl">対象フィールド(カンマ)</label><input type="text" id="searchFields" placeholder="body,title"></div>
+          <div><label class="fl">ハイライト</label><select id="searchHi"><option value="true">有効</option><option value="false">無効</option></select></div>
+        </div>
+      </div>
+      <div>
+        <label class="fl">クロス集計</label>
+        <div class="grid3">
+          <div><label class="fl">行軸</label><select id="ctRows"></select></div>
+          <div><label class="fl">列軸</label><select id="ctCols"></select></div>
+          <div><label class="fl">値</label><select id="ctOp"><option>count</option></select></div>
+        </div>
+        <label class="fl" style="margin-top:8px">時系列</label>
+        <div class="grid3">
+          <div><label class="fl">粒度</label><select id="tsGran"><option>day</option><option>week</option><option selected>month</option></select></div>
+          <div><label class="fl">日付項目</label><select id="tsField"></select></div>
+          <div><label class="fl">系列(任意)</label><select id="tsGroup"></select></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>4. プレビュー（<span id="pvCount">0</span> 件・データソース: <span id="pvSource">なし</span>）</h2>
+    <div class="scrollx">
+      <table id="pvTable"><thead></thead><tbody></tbody></table>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>5. 設定の保存・読込</h2>
+    <div class="btnbar">
+      <label class="fl" style="margin:0">設定名</label><input type="text" id="cfgName" value="新規集計設定" style="max-width:240px">
+      <button type="button" id="saveCfg">💾 aggconfig.json 保存</button>
+      <label class="muted">読込: <input type="file" id="loadCfg" accept=".json"></label>
+      <span id="cfgInfo" class="muted"></span>
+    </div>
+  </div>
+</main>
+
+<script src="lib/core.js"></script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]); }); }
+
+  var survey = null;
+  var data = [];          // 現在のプレビュー対象レコード
+  var dataSource = 'なし';
+  var config = { fileType: 'aggconfig', schemaVersion: 1, id: 'cfg', name: '新規集計設定', columns: [], filters: [], search: {}, crosstab: {}, timeseries: {} };
+
+  // ---- 定義・データ ----
+  $('surveyFile').addEventListener('change', function (e) {
+    readJson(e, function (obj) {
+      if (!obj.fields) throw new Error('fields がありません');
+      survey = obj; if (!survey.optionSets) survey.optionSets = [];
+      $('surveyInfo').textContent = survey.title + '（v' + survey.version + ', ' + survey.fields.length + '項目）';
+      $('surveyInfo').className = 'ok';
+      populateFieldSelects();
+      genDummy();
+    });
+  });
+  $('genDummy').addEventListener('click', genDummy);
+  function genDummy() {
+    if (!survey) return;
+    data = Core.generateDummyRecords(survey, Math.max(1, Number($('dummyN').value) || 10));
+    dataSource = 'ダミー';
+    renderPreview();
+  }
+  $('realFile').addEventListener('change', function (e) {
+    readJson(e, function (obj) {
+      var parsed = Core.parseResponsesFile(obj);
+      if (parsed.survey) { survey = parsed.survey; if (!survey.optionSets) survey.optionSets = []; populateFieldSelects();
+        $('surveyInfo').textContent = survey.title + '（v' + survey.version + '）[実データ同梱]'; $('surveyInfo').className='ok'; }
+      data = parsed.records; dataSource = '実データ';
+      renderPreview();
+    });
+  });
+  function readJson(e, fn) {
+    var file = e.target.files[0]; if (!file) return;
+    var r = new FileReader();
+    r.onload = function () { try { fn(JSON.parse(r.result)); } catch (err) { alert('読込失敗: ' + err.message); } };
+    r.readAsText(file, 'utf-8'); e.target.value = '';
+  }
+
+  function fieldOptions(selectedKey, includeEmpty) {
+    var html = includeEmpty ? '<option value="">（なし）</option>' : '';
+    html += '<option value="reportedAt"' + (selectedKey === 'reportedAt' ? ' selected' : '') + '>reportedAt</option>';
+    (survey ? survey.fields : []).forEach(function (f) {
+      html += '<option value="' + esc(f.key) + '"' + (selectedKey === f.key ? ' selected' : '') + '>' + esc(f.label) + ' (' + esc(f.key) + ')</option>';
+    });
+    return html;
+  }
+  function populateFieldSelects() {
+    $('ctRows').innerHTML = fieldOptions(config.crosstab.rows, true);
+    $('ctCols').innerHTML = fieldOptions(config.crosstab.cols, true);
+    $('tsField').innerHTML = fieldOptions(config.timeseries.dateField || 'reportedAt', false);
+    $('tsGroup').innerHTML = fieldOptions(config.timeseries.groupBy, true);
+  }
+
+  // ---- カラム ----
+  $('addCol').addEventListener('click', function () {
+    var kind = $('newColKind').value;
+    var col = { kind: kind, label: kind };
+    if (kind === 'direct') { col.field = survey && survey.fields[0] ? survey.fields[0].key : 'reportedAt'; col.label = '項目'; }
+    if (kind === 'derived') { col.label = '抽出フラグ'; col.sourceField = firstTextarea(); col.outputType = 'boolean'; col.rules = [{ type: 'keyword', any: ['再発'], output: true }]; col.default = false; }
+    if (kind === 'computed') { col.label = '集計'; col.op = 'count'; col.field = ''; }
+    if (kind === 'tag') { col.label = 'タグ'; }
+    config.columns.push(col);
+    renderCols(); renderPreview();
+  });
+  function firstTextarea() { var f = survey && survey.fields.find(function (x) { return x.type === 'textarea'; }); return f ? f.key : (survey && survey.fields[0] ? survey.fields[0].key : ''); }
+
+  function renderCols() {
+    var box = $('colList');
+    if (!config.columns.length) { box.innerHTML = '<div class="muted">カラム未定義。</div>'; return; }
+    box.innerHTML = '';
+    config.columns.forEach(function (col, i) { box.appendChild(colCard(col, i)); });
+  }
+  function colCard(col, i) {
+    var card = document.createElement('div'); card.className = 'col-card';
+    var head = '<div class="top"><span class="pill">' + esc(col.kind) + '</span>' +
+      '<input type="text" data-label="' + i + '" value="' + esc(col.label) + '" style="flex:1" placeholder="表示名">' +
+      '<button type="button" class="tiny sec" data-up="' + i + '">↑</button>' +
+      '<button type="button" class="tiny sec" data-down="' + i + '">↓</button>' +
+      '<button type="button" class="tiny danger" data-del="' + i + '">削除</button></div>';
+    var body = '';
+    if (col.kind === 'direct') {
+      body = '<label class="fl">対象項目</label><select data-field="' + i + '">' + fieldOptions(col.field, false) + '</select>';
+    } else if (col.kind === 'computed') {
+      body = '<div class="grid2"><div><label class="fl">集計</label><select data-op="' + i + '">' +
+        ['count','sum','avg','min','max','ratio'].map(function (o) { return '<option' + (col.op === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') +
+        '</select></div><div><label class="fl">対象項目(count以外)</label><select data-cfield="' + i + '">' + fieldOptions(col.field, true) + '</select></div></div>';
+    } else if (col.kind === 'derived') {
+      body = '<div class="grid2"><div><label class="fl">本文フィールド</label><select data-source="' + i + '">' + fieldOptions(col.sourceField, false) + '</select></div>' +
+        '<div><label class="fl">出力型 / 既定値</label><div class="btnbar"><select data-otype="' + i + '">' +
+        ['boolean','label','number'].map(function (o) { return '<option' + (col.outputType === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>' +
+        '<input type="text" data-default="' + i + '" value="' + esc(String(col.default)) + '" style="width:90px" placeholder="default"></div></div></div>' +
+        '<label class="fl">ルール（1行: <code>keyword:any:再発,再度発生 => true</code> または <code>regex:再発(率|傾向):i => true</code>）</label>' +
+        '<textarea data-rules="' + i + '">' + esc(rulesToText(col.rules)) + '</textarea>';
+    } else if (col.kind === 'tag') {
+      body = '<div class="muted">タグ列（手動付与想定）。プレビューでは空欄表示。</div>';
+    }
+    card.innerHTML = head + body;
+    wireCol(card, col, i);
+    return card;
+  }
+  function wireCol(card, col, i) {
+    var on = function (sel, ev, fn) { var el = card.querySelector(sel); if (el) el.addEventListener(ev, fn); };
+    on('[data-label]', 'input', function (e) { col.label = e.target.value; renderPreviewHeadOnly(); });
+    on('[data-field]', 'change', function (e) { col.field = e.target.value; renderPreview(); });
+    on('[data-op]', 'change', function (e) { col.op = e.target.value; renderPreview(); });
+    on('[data-cfield]', 'change', function (e) { col.field = e.target.value; renderPreview(); });
+    on('[data-source]', 'change', function (e) { col.sourceField = e.target.value; renderPreview(); });
+    on('[data-otype]', 'change', function (e) { col.outputType = e.target.value; });
+    on('[data-default]', 'input', function (e) { col.default = coerce(e.target.value, col.outputType); renderPreview(); });
+    on('[data-rules]', 'input', function (e) { col.rules = textToRules(e.target.value); renderPreview(); });
+    on('[data-up]', 'click', function () { if (i > 0) { var t = config.columns[i]; config.columns[i] = config.columns[i-1]; config.columns[i-1] = t; renderCols(); renderPreview(); } });
+    on('[data-down]', 'click', function () { if (i < config.columns.length - 1) { var t = config.columns[i]; config.columns[i] = config.columns[i+1]; config.columns[i+1] = t; renderCols(); renderPreview(); } });
+    on('[data-del]', 'click', function () { config.columns.splice(i, 1); renderCols(); renderPreview(); });
+  }
+  function coerce(v, otype) { if (otype === 'boolean') return v === 'true'; if (otype === 'number') { var n = Number(v); return isNaN(n) ? v : n; } return v; }
+
+  // ルール <-> テキスト（簡易DSL）
+  function rulesToText(rules) {
+    return (rules || []).map(function (r) {
+      if (r.type === 'keyword') { var mode = r.all ? 'all' : 'any'; var words = (r.all || r.any || []).join(','); return 'keyword:' + mode + ':' + words + ' => ' + JSON.stringify(r.output); }
+      if (r.type === 'regex') return 'regex:' + r.pattern + ':' + (r.flags || '') + ' => ' + JSON.stringify(r.output);
+      return '';
+    }).join('\n');
+  }
+  function textToRules(text) {
+    var rules = [];
+    text.split('\n').forEach(function (line) {
+      line = line.trim(); if (!line) return;
+      var m = line.split('=>'); var output = true;
+      if (m[1] != null) { try { output = JSON.parse(m[1].trim()); } catch (e) { output = m[1].trim(); } }
+      var head = m[0].trim();
+      if (head.indexOf('keyword:') === 0) {
+        var p = head.slice(8).split(':'); var mode = p[0]; var words = (p.slice(1).join(':')).split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+        var r = { type: 'keyword', output: output }; r[mode === 'all' ? 'all' : 'any'] = words; rules.push(r);
+      } else if (head.indexOf('regex:') === 0) {
+        var rest = head.slice(6); var idx = rest.lastIndexOf(':'); var pattern = idx >= 0 ? rest.slice(0, idx) : rest; var flags = idx >= 0 ? rest.slice(idx + 1) : '';
+        rules.push({ type: 'regex', pattern: pattern, flags: flags, output: output });
+      }
+    });
+    return rules;
+  }
+
+  // ---- プレビュー ----
+  function colHeader() {
+    return config.columns.map(function (c) { return '<th>' + esc(c.label) + ' <span class="muted">[' + esc(c.kind) + ']</span></th>'; }).join('');
+  }
+  function renderPreviewHeadOnly() { $('pvTable').querySelector('thead').innerHTML = '<tr><th>#</th>' + colHeader() + '</tr>'; }
+  function renderPreview() {
+    $('pvCount').textContent = data.length;
+    $('pvSource').textContent = dataSource;
+    renderPreviewHeadOnly();
+    var rowsLimit = data.slice(0, 100);
+    $('pvTable').querySelector('tbody').innerHTML = rowsLimit.map(function (rec, idx) {
+      return '<tr><td>' + (idx + 1) + '</td>' + config.columns.map(function (c) { return cellFor(c, rec); }).join('') + '</tr>';
+    }).join('');
+  }
+  function cellFor(col, rec) {
+    if (col.kind === 'direct') {
+      if (col.field === 'reportedAt') return '<td>' + esc(fmt(rec.reportedAt)) + '</td>';
+      var f = survey.fields.find(function (x) { return x.key === col.field; });
+      var cls = f && f.type === 'textarea' ? ' class="bodycell"' : '';
+      return '<td' + cls + '>' + esc(Core.displayValue(survey, f, rec.answers[col.field])) + '</td>';
+    }
+    if (col.kind === 'derived') {
+      var v = Core.evalDerived(col, rec);
+      var cls2 = v === true ? 'true' : (v === false ? 'false' : '');
+      return '<td class="' + cls2 + '">' + esc(String(v)) + '</td>';
+    }
+    if (col.kind === 'computed') return '<td class="muted">（集計値・下部参照）</td>';
+    return '<td></td>'; // tag
+  }
+  function fmt(iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d) ? iso : d.toLocaleString('ja-JP'); }
+
+  // ---- 設定保存/読込 ----
+  function syncConfig() {
+    config.name = $('cfgName').value;
+    config.search = { query: $('searchQuery').value, mode: $('searchMode').value, fields: $('searchFields').value.split(',').map(function (s) { return s.trim(); }).filter(Boolean), highlight: $('searchHi').value === 'true' };
+    config.crosstab = { rows: $('ctRows').value || undefined, cols: $('ctCols').value || undefined, value: { op: $('ctOp').value } };
+    config.timeseries = { granularity: $('tsGran').value, dateField: $('tsField').value || 'reportedAt', value: { op: 'count' }, groupBy: $('tsGroup').value || undefined };
+  }
+  ['searchQuery','searchMode','searchFields','searchHi','ctRows','ctCols','ctOp','tsGran','tsField','tsGroup','cfgName'].forEach(function (id) {
+    document.addEventListener('input', function (e) { if (e.target && e.target.id === id) syncConfig(); });
+  });
+  $('saveCfg').addEventListener('click', function () {
+    syncConfig();
+    config.id = (config.name || 'cfg').replace(/\s+/g, '_');
+    if (survey) config.targetSurveyId = survey.id;
+    var blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob); var a = document.createElement('a');
+    a.href = url; a.download = config.id + '.aggconfig.json'; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 0);
+    $('cfgInfo').textContent = '保存しました'; $('cfgInfo').className = 'ok';
+  });
+  $('loadCfg').addEventListener('change', function (e) {
+    readJson(e, function (obj) {
+      if (obj.fileType && obj.fileType !== 'aggconfig') throw new Error('aggconfig ではありません');
+      config = Object.assign({ columns: [], filters: [], search: {}, crosstab: {}, timeseries: {} }, obj);
+      $('cfgName').value = config.name || '';
+      $('searchQuery').value = (config.search && config.search.query) || '';
+      $('searchMode').value = (config.search && config.search.mode) || 'OR';
+      $('searchFields').value = (config.search && (config.search.fields || []).join(',')) || '';
+      $('searchHi').value = String(!(config.search && config.search.highlight === false));
+      $('tsGran').value = (config.timeseries && config.timeseries.granularity) || 'month';
+      populateFieldSelects();
+      renderCols(); renderPreview();
+      $('cfgInfo').textContent = '読込しました'; $('cfgInfo').className = 'ok';
+    });
+  });
+
+  renderCols();
+})();
+</script>
+</body>
+</html>

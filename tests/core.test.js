@@ -144,5 +144,23 @@ ok(sErrs.some(e=>/key「1bad」/.test(e)), 'validateSurvey: bad key');
 ok(sErrs.some(e=>/重複/.test(e)), 'validateSurvey: dup key');
 ok(sErrs.some(e=>/選択肢ソース/.test(e)), 'validateSurvey: missing options source');
 
+// ===== Phase4: derived / ダミー生成 =====
+const derivedCol = { sourceField: 'body', outputType: 'boolean',
+  rules: [ { type: 'keyword', any: ['再発','再度発生'], output: true }, { type: 'regex', pattern: '再発(率|傾向)', flags: 'i', output: true } ], default: false };
+eq(Core.evalDerived(derivedCol, { answers: { body: '今回は再発の可能性が高い' } }), true, 'derived keyword hit');
+eq(Core.evalDerived(derivedCol, { answers: { body: '通常の事象で問題なし' } }), false, 'derived default');
+eq(Core.evalDerived(derivedCol, respFile.records[1]), true, 'derived hit on sample record2 (再発傾向)');
+eq(Core.evalDerived(derivedCol, respFile.records[2]), false, 'derived miss on sample record3');
+// all条件
+const allCol = { sourceField: 'body', rules: [{ type: 'keyword', all: ['停止','復旧'], output: '対応済' }], default: '未' };
+eq(Core.evalDerived(allCol, { answers: { body: 'バッチを停止し復旧した' } }), '対応済', 'derived all hit');
+eq(Core.evalDerived(allCol, { answers: { body: '停止のみ' } }), '未', 'derived all miss');
+
+const dummies = Core.generateDummyRecords(survey, 12);
+eq(dummies.length, 12, 'dummy count');
+ok(dummies.every(d => d.responseId && d.reportedAt && d.answers), 'dummy shape');
+ok(dummies.every(d => Core.resolveOptions(survey, survey.fields.find(f=>f.key==='department')).some(it=>it.code===d.answers.department)), 'dummy choice from master');
+ok(dummies.every(d => Core.validateRecord(survey, d).ok), 'dummy records are valid');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
