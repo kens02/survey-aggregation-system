@@ -233,7 +233,8 @@
         '</fieldset>';
     }
     if (f.type === 'single_choice' || f.type === 'multi_choice') {
-      var useRef = !!f.optionsRef;
+      // 参照モードの判定は optionsRef キーの有無で行う（'' でも参照モードを維持）
+      var useRef = f.optionsRef !== undefined;
       var refOpts = '<option value="">（マスタ選択）</option>' + survey.optionSets.map(function (os) {
         return '<option value="' + esc(os.id) + '"' + (f.optionsRef === os.id ? ' selected' : '') + '>' + esc(os.id) + ' : ' + esc(os.name) + '</option>';
       }).join('');
@@ -261,7 +262,7 @@
     on('[data-max]', 'input', function (e) { f.max = e.target.value === '' ? null : Number(e.target.value); renderPreview(); });
     on('[data-step]', 'input', function (e) { f.step = e.target.value === '' ? null : Number(e.target.value); });
     on('[data-labels]', 'input', function (e) { f.labels = e.target.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean); renderPreview(); });
-    on('[data-ref]', 'change', function (e) { f.optionsRef = e.target.value || undefined; renderPreview(); });
+    on('[data-ref]', 'change', function (e) { f.optionsRef = e.target.value; renderPreview(); });
     // インライン選択肢: 行ベースエディタ
     var inlineBox = q('[data-inline-items="' + i + '"]');
     if (inlineBox) renderInlineItems(f, i, inlineBox);
@@ -272,9 +273,21 @@
     });
     card.querySelectorAll('[data-src]').forEach(function (el) {
       el.addEventListener('change', function () {
-        if (el.value === 'ref') { delete f.optionsInline; f.optionsRef = f.optionsRef || ''; }
-        else { delete f.optionsRef; f.optionsInline = f.optionsInline || [{ code: 'opt1', label: '選択肢1' }]; }
-        renderFields(); renderPreview();
+        if (!el.checked) return;
+        var refDiv = q('[data-srcref="' + i + '"]');
+        var inlineDiv = q('[data-srcinline="' + i + '"]');
+        if (el.value === 'ref') {
+          delete f.optionsInline;
+          if (f.optionsRef === undefined) f.optionsRef = '';
+          if (refDiv) refDiv.hidden = false;
+          if (inlineDiv) inlineDiv.hidden = true;
+        } else {
+          delete f.optionsRef;
+          if (!f.optionsInline || !f.optionsInline.length) f.optionsInline = [{ code: '', label: '' }];
+          if (refDiv) refDiv.hidden = true;
+          if (inlineDiv) { inlineDiv.hidden = false; renderInlineItems(f, i, inlineDiv.querySelector('[data-inline-items="' + i + '"]')); }
+        }
+        renderPreview();
       });
     });
     on('[data-up]', 'click', function () { if (i > 0) { swap(i, i - 1); } });
