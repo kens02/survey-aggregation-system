@@ -241,8 +241,9 @@
         '<label class="fl"><input type="radio" name="src' + i + '" data-src="' + i + '" value="inline"' + (!useRef ? ' checked' : '') + '> インライン　' +
         '<input type="radio" name="src' + i + '" data-src="' + i + '" value="ref"' + (useRef ? ' checked' : '') + '> 外部マスタ参照</label>' +
         '<div data-srcref="' + i + '"' + (useRef ? '' : ' hidden') + '><label class="fl">参照マスタ</label><select data-ref="' + i + '">' + refOpts + '</select></div>' +
-        '<div data-srcinline="' + i + '"' + (useRef ? ' hidden' : '') + '><label class="fl">インライン選択肢（1行 = code,label）</label>' +
-        '<textarea data-inline="' + i + '">' + esc((f.optionsInline || []).map(function (o) { return o.code + ',' + o.label; }).join('\n')) + '</textarea></div>' +
+        '<div data-srcinline="' + i + '"' + (useRef ? ' hidden' : '') + '><label class="fl">インライン選択肢（code＝保存値 / label＝表示名）</label>' +
+        '<div data-inline-items="' + i + '"></div>' +
+        '<button type="button" class="tiny sec" data-inline-add="' + i + '">＋ 選択肢</button></div>' +
         '</fieldset>';
     }
     return '';
@@ -261,7 +262,14 @@
     on('[data-step]', 'input', function (e) { f.step = e.target.value === '' ? null : Number(e.target.value); });
     on('[data-labels]', 'input', function (e) { f.labels = e.target.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean); renderPreview(); });
     on('[data-ref]', 'change', function (e) { f.optionsRef = e.target.value || undefined; renderPreview(); });
-    on('[data-inline]', 'input', function (e) { f.optionsInline = parseInline(e.target.value); renderPreview(); });
+    // インライン選択肢: 行ベースエディタ
+    var inlineBox = q('[data-inline-items="' + i + '"]');
+    if (inlineBox) renderInlineItems(f, i, inlineBox);
+    on('[data-inline-add="' + i + '"]', 'click', function () {
+      if (!f.optionsInline) f.optionsInline = [];
+      f.optionsInline.push({ code: '', label: '' });
+      renderInlineItems(f, i, inlineBox); renderPreview();
+    });
     card.querySelectorAll('[data-src]').forEach(function (el) {
       el.addEventListener('change', function () {
         if (el.value === 'ref') { delete f.optionsInline; f.optionsRef = f.optionsRef || ''; }
@@ -275,8 +283,18 @@
     on('[data-del]', 'click', function () { survey.fields.splice(i, 1); renderFields(); renderPreview(); });
   }
   function swap(a, b) { var t = survey.fields[a]; survey.fields[a] = survey.fields[b]; survey.fields[b] = t; renderFields(); renderPreview(); }
-  function parseInline(text) {
-    return text.split('\n').map(function (line) { var p = line.split(','); return { code: (p[0] || '').trim(), label: (p.slice(1).join(',') || '').trim() }; }).filter(function (o) { return o.code !== ''; });
+  // インライン選択肢の行エディタ（選択肢マスタと同じ操作感）。code/label入力は即プレビュー反映。
+  function renderInlineItems(f, i, container) {
+    var items = f.optionsInline || [];
+    if (!items.length) { container.innerHTML = '<div class="muted">選択肢がありません。「＋ 選択肢」で追加してください。</div>'; return; }
+    container.innerHTML = items.map(function (it, j) {
+      return '<div class="os-row"><input type="text" placeholder="code（保存値）" value="' + esc(it.code) + '" data-fco="' + i + '_' + j + '">' +
+        '<input type="text" placeholder="label（表示名）" value="' + esc(it.label) + '" data-flo="' + i + '_' + j + '">' +
+        '<button type="button" class="tiny danger" data-fro="' + i + '_' + j + '">×</button></div>';
+    }).join('');
+    container.querySelectorAll('[data-fco]').forEach(function (el) { el.addEventListener('input', function () { var p = el.dataset.fco.split('_'); f.optionsInline[+p[1]].code = el.value; renderPreview(); }); });
+    container.querySelectorAll('[data-flo]').forEach(function (el) { el.addEventListener('input', function () { var p = el.dataset.flo.split('_'); f.optionsInline[+p[1]].label = el.value; renderPreview(); }); });
+    container.querySelectorAll('[data-fro]').forEach(function (el) { el.addEventListener('click', function () { var p = el.dataset.fro.split('_'); f.optionsInline.splice(+p[1], 1); renderInlineItems(f, i, container); renderPreview(); }); });
   }
   function changeType(f, t) {
     f.type = t;
