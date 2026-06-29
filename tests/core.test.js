@@ -118,5 +118,31 @@ const dec = Core.decodeBytes(sjis);
 eq(dec.encoding, 'shift_jis', 'no BOM -> shift_jis');
 eq(dec.text, '日', 'shift_jis decoded');
 
+// ===== Phase3: 選択肢マスタCSV / 定義検査 =====
+const optSet = { id: 'm', name: 'm', items: [{ code: 'A', label: 'りんご,赤' }, { code: 'B', label: 'みかん' }] };
+const optCsv = Core.optionSetToCsv(optSet);
+ok(optCsv.charCodeAt(0) === 0xFEFF, 'optionSet csv BOM');
+const optBack = Core.csvToOptionItems(optCsv.replace(/^﻿/, ''));
+eq(optBack.errors.length, 0, 'optionSet csv no errors');
+eq(optBack.items, optSet.items, 'optionSet csv round-trip (comma in label)');
+const optBad = Core.csvToOptionItems('code,label\n,ラベルのみ\nX,エックス');
+eq(optBad.items.length, 1, 'optionSet csv skips empty code');
+eq(optBad.errors.length, 1, 'optionSet csv reports empty code');
+
+const empty = Core.makeEmptySurvey();
+ok(empty.id && empty.version === 1 && empty.changelog.length === 1, 'makeEmptySurvey');
+
+eq(Core.validateSurvey(survey), [], 'sample survey valid');
+const badSurvey = { title: '', fields: [
+  { key: '1bad', label: 'x', type: 'text' },
+  { key: 'dup', label: 'a', type: 'single_choice' },
+  { key: 'dup', label: 'b', type: 'text' }
+] };
+const sErrs = Core.validateSurvey(badSurvey);
+ok(sErrs.some(e=>/タイトル/.test(e)), 'validateSurvey: title');
+ok(sErrs.some(e=>/key「1bad」/.test(e)), 'validateSurvey: bad key');
+ok(sErrs.some(e=>/重複/.test(e)), 'validateSurvey: dup key');
+ok(sErrs.some(e=>/選択肢ソース/.test(e)), 'validateSurvey: missing options source');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
