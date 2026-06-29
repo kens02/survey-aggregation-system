@@ -1,0 +1,104 @@
+{
+  "fileType": "responses",
+  "schemaVersion": 1,
+  "exportedAt": "2026-06-29T10:00:00+09:00",
+  "appVersion": "0.1.0",
+  "survey": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "version": 1,
+    "title": "インシデント報告アンケート",
+    "description": "業務システム・製造現場で発生したインシデントの報告フォーム。長文の経緯記述を含む。",
+    "createdAt": "2026-06-01T09:00:00+09:00",
+    "updatedAt": "2026-06-01T09:00:00+09:00",
+    "optionSets": [
+      {
+        "id": "dept-master",
+        "name": "部署マスタ",
+        "items": [
+          { "code": "D001", "label": "情報システム部" },
+          { "code": "D002", "label": "製造部" },
+          { "code": "D003", "label": "品質保証部" },
+          { "code": "D004", "label": "物流部" },
+          { "code": "D099", "label": "その他" }
+        ]
+      },
+      {
+        "id": "category-master",
+        "name": "事象分類マスタ",
+        "items": [
+          { "code": "C01", "label": "システム障害" },
+          { "code": "C02", "label": "設備故障" },
+          { "code": "C03", "label": "人的ミス" },
+          { "code": "C04", "label": "外部要因" },
+          { "code": "C05", "label": "セキュリティ" }
+        ]
+      }
+    ],
+    "fields": [
+      { "key": "title", "label": "件名", "type": "text", "required": true },
+      { "key": "department", "label": "報告部署", "type": "single_choice", "required": true, "optionsRef": "dept-master" },
+      { "key": "category", "label": "事象分類", "type": "multi_choice", "required": false, "optionsRef": "category-master", "multiSeparator": ";" },
+      { "key": "severity", "label": "重大度", "type": "single_choice", "required": true, "optionsInline": [ { "code": "S1", "label": "軽微" }, { "code": "S2", "label": "中程度" }, { "code": "S3", "label": "重大" }, { "code": "S4", "label": "致命的" } ] },
+      { "key": "impactScore", "label": "影響度スコア", "type": "scale", "required": false, "min": 1, "max": 5, "labels": ["影響なし", "小", "中", "大", "甚大"] },
+      { "key": "occurredAt", "label": "発生日時", "type": "datetime", "required": true },
+      { "key": "body", "label": "経緯・詳細", "type": "textarea", "required": true },
+      { "key": "recovered", "label": "復旧済み", "type": "single_choice", "required": true, "optionsInline": [ { "code": "Y", "label": "復旧済み" }, { "code": "N", "label": "未復旧" } ] }
+    ]
+  },
+  "records": [
+    {
+      "responseId": "a0000000-0000-4000-8000-000000000001",
+      "surveyId": "11111111-1111-4111-8111-111111111111",
+      "surveyVersion": 1,
+      "reportedAt": "2026-06-10T14:30:00+09:00",
+      "submittedAt": "2026-06-10T15:00:00+09:00",
+      "submittedBy": "yamada",
+      "answers": {
+        "title": "基幹システムの応答遅延",
+        "department": "D001",
+        "category": ["C01"],
+        "severity": "S2",
+        "impactScore": 3,
+        "occurredAt": "2026-06-10T13:50:00+09:00",
+        "body": "13時50分頃より基幹システムの応答が著しく遅延。原因はバッチ処理の長時間ロックと判明。14時20分にバッチを停止し復旧。\n再発防止のためバッチのロック範囲を見直す。今回は再発性は低いと判断。",
+        "recovered": "Y"
+      }
+    },
+    {
+      "responseId": "a0000000-0000-4000-8000-000000000002",
+      "surveyId": "11111111-1111-4111-8111-111111111111",
+      "surveyVersion": 1,
+      "reportedAt": "2026-06-15T09:10:00+09:00",
+      "submittedAt": "2026-06-15T09:40:00+09:00",
+      "submittedBy": "suzuki",
+      "answers": {
+        "title": "製造ラインA 設備停止",
+        "department": "D002",
+        "category": ["C02", "C03"],
+        "severity": "S3",
+        "impactScore": 4,
+        "occurredAt": "2026-06-15T08:30:00+09:00",
+        "body": "ラインAのコンベアが停止。センサ誤検知に作業員が手動介入した際の操作ミスが重なった。\n過去にも同様の再発があり、再発傾向が見られる。恒久対策としてセンサ更新を起案。",
+        "recovered": "Y"
+      }
+    },
+    {
+      "responseId": "a0000000-0000-4000-8000-000000000003",
+      "surveyId": "11111111-1111-4111-8111-111111111111",
+      "surveyVersion": 1,
+      "reportedAt": "2026-06-20T22:05:00+09:00",
+      "submittedAt": "2026-06-20T22:30:00+09:00",
+      "submittedBy": "tanaka",
+      "answers": {
+        "title": "不審なログイン試行を検知",
+        "department": "D001",
+        "category": ["C05"],
+        "severity": "S2",
+        "impactScore": 2,
+        "occurredAt": "2026-06-20T21:40:00+09:00",
+        "body": "外部IPから管理アカウントへの連続ログイン試行を検知。アカウントロックにより未然に防止。被害なし。\n当該IPを遮断、多要素認証の徹底を周知。",
+        "recovered": "Y"
+      }
+    }
+  ]
+}
